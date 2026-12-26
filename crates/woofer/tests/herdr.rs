@@ -2,8 +2,6 @@
 //! and a Herdr home of their own and a fake `herdr-app` that logs its
 //! calls, so nothing of the user's Herdr is read or written.
 
-#![cfg(unix)]
-
 use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
@@ -280,8 +278,8 @@ fn install_skips_the_check_without_herdr_app() {
     assert_installed(&env.mod_dir());
 }
 
-/// The `herdr-app` on PATH is run only if it is Herdr's own: on a Mac,
-/// signed by Herdr, which a script is not.
+/// The `herdr-app` on PATH is run only if it is Herdr's own: signed by
+/// Herdr, which a script is not.
 #[test]
 fn install_checks_with_herdr_s_own_herdr_app_on_path() {
     let env = Env::new();
@@ -294,16 +292,12 @@ fn install_checks_with_herdr_s_own_herdr_app_on_path() {
     assert!(out.status.success(), "{}", stderr(&out));
     assert_installed(&env.mod_dir());
     let stdout = String::from_utf8_lossy(&out.stdout);
-    if cfg!(target_os = "macos") {
-        assert!(env.calls().is_empty(), "{:?}", env.calls());
-        assert!(stdout.contains("not checked"), "{stdout}");
-        assert!(
-            stdout.contains(&env.herdr_app().display().to_string()),
-            "{stdout}"
-        );
-    } else {
-        assert_eq!(env.calls(), [format!("check {}", env.mod_dir().display())]);
-    }
+    assert!(env.calls().is_empty(), "{:?}", env.calls());
+    assert!(stdout.contains("not checked"), "{stdout}");
+    assert!(
+        stdout.contains(&env.herdr_app().display().to_string()),
+        "{stdout}"
+    );
 }
 
 #[test]

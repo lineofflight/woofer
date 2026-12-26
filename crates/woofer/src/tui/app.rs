@@ -8,7 +8,7 @@ use crate::daemon::protocol::DaemonStatus;
 use listen::tui::app as listen_app;
 use say::config::{Overrides, Settings};
 use say::mute::Window;
-use say::settings::{self, Kind, Os, SETTINGS, Setting, Value};
+use say::settings::{self, Kind, SETTINGS, Setting, Value};
 use say::vocabulary::Vocabulary;
 use say::voices::{self, Voice};
 use std::collections::BTreeSet;
@@ -184,9 +184,6 @@ enum Source {
 }
 
 pub struct App {
-    /// The system whose words the screen speaks. The Mac's until `on`
-    /// says which.
-    pub os: Os,
     /// The user file's settings as last read.
     pub saved: Settings,
     pub project: Option<Project>,
@@ -259,7 +256,6 @@ impl App {
         let voice_row = position(&voices, saved.voice);
         let source = status.is_some().then_some(Source::Start);
         Self {
-            os: Os::Mac,
             saved,
             project,
             named_agents: Vec::new(),
@@ -296,12 +292,6 @@ impl App {
                 models: Vec::new(),
             },
         }
-    }
-
-    /// The screen as `os` words it.
-    pub fn on(mut self, os: Os) -> Self {
-        self.os = os;
-        self
     }
 
     /// After a poll of `/health`.
@@ -952,12 +942,8 @@ mod tests {
     use say::language::Language;
     use say::settings;
 
-    /// With a key of woofer's own on the You tab, as on a Mac, whatever
-    /// system runs the tests.
     fn app() -> App {
-        let mut app = App::new(Settings::default(), None, None);
-        app.listen = listen_app::App::keyed(&listen::config::Config::default(), true);
-        app
+        App::new(Settings::default(), None, None)
     }
 
     #[test]
@@ -1598,9 +1584,8 @@ mod tests {
     #[test]
     fn on_listen_s_tab_the_keys_change_listen_s_settings() {
         let mut app = to_listen(app());
-        // Below Key and Sounds, and Language where there is one.
-        let rows = listen_app::rows();
-        let at = rows
+        // Below Key and Sounds.
+        let at = listen_app::ALL
             .iter()
             .position(|row| *row == listen_app::Row::BackgroundVolume);
         for _ in 0..at.unwrap() {
@@ -1701,14 +1686,6 @@ mod tests {
         let health = connected(&[]);
         app.polled_health(health.clone());
         assert_eq!(app.health, health);
-    }
-
-    #[test]
-    fn a_screen_is_the_mac_s_until_told_which_system_it_is_on() {
-        assert_eq!(app().os, Os::Mac);
-        for os in [Os::Linux, Os::Windows] {
-            assert_eq!(app().on(os).os, os);
-        }
     }
 
     #[test]

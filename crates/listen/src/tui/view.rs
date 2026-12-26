@@ -1,9 +1,9 @@
 //! Drawing listen's settings and status into a part of `woofer config`'s
 //! screen.
 
-use super::app::{App, Mode, Row, rows};
+use super::app::{ALL, App, Mode, Row};
 use super::status::Status;
-use crate::config::{Key, Language};
+use crate::config::Key;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
@@ -12,9 +12,7 @@ use ratatui::widgets::{Block, Clear, List, ListItem, ListState, Paragraph};
 
 fn value(app: &App, row: Row) -> String {
     match row {
-        Row::Key if !app.own_key => "your compositor's".to_string(),
         Row::Key => app.key.label().to_string(),
-        Row::Language => app.language.label().to_string(),
         Row::Sounds => (if app.sounds { "on" } else { "off" }).to_string(),
         Row::BackgroundVolume => format!("{}%", app.background_volume),
         Row::History => (if app.history { "on" } else { "off" }).to_string(),
@@ -25,23 +23,18 @@ fn value(app: &App, row: Row) -> String {
 /// The line beside `row`: what its value does, where that depends on it.
 fn hint(app: &App, row: Row) -> &'static str {
     match row {
-        Row::Language => match app.language {
-            Language::English => "English only",
-            Language::Any => "any of 25 languages",
-        },
         Row::BackgroundVolume => match app.background_volume {
             0 => "the Mac's other sound is muted while you dictate",
             100 => "the Mac's other sound is left at your volume",
             _ => "of your volume, for other sound while you dictate",
         },
-        Row::Key if !app.own_key => "bound there to woofer key press and release",
         Row::Key | Row::Sounds | Row::History | Row::Vocabulary => row.help(),
     }
 }
 
 /// Draw the settings, then the status below them, inside `area`.
 pub fn draw_in(frame: &mut Frame, area: Rect, app: &App, status: &Status) {
-    let rows = rows();
+    let rows = ALL;
     let [settings, _, status_area] = Layout::vertical([
         Constraint::Length(rows.len() as u16),
         Constraint::Length(1),
@@ -137,7 +130,7 @@ mod tests {
             config_file: "/c/config.toml".into(),
             vocabulary_file: "/c/vocabulary.txt".into(),
             terms: 2,
-            models: vec![("Core ML (Mac)", true), ("ONNX", false)],
+            models: vec![("Parakeet Ultra", true), ("Smart Turn", false)],
         }
     }
 
@@ -158,16 +151,9 @@ mod tests {
 
     #[test]
     fn the_screen_shows_settings_and_status() {
-        let text = render(&App::keyed(&Config::default(), true));
-        // A Mac's one model hears every language: none to pick there.
-        let language = ["Language    English", "English only"];
-        if Language::offered(common::Os::HERE) {
-            for want in language {
-                assert!(text.contains(want), "no {want:?} in\n{text}");
-            }
-        } else {
-            assert!(!text.contains("Language"), "{text}");
-        }
+        let text = render(&App::new(&Config::default()));
+        // The one model hears every language: none to pick.
+        assert!(!text.contains("Language"), "{text}");
         for want in [
             "Right Command",
             "Sounds",
@@ -186,19 +172,8 @@ mod tests {
     }
 
     #[test]
-    fn where_the_compositor_binds_the_key_the_row_says_so() {
-        let text = render(&App::keyed(&Config::default(), false));
-        assert!(text.contains("your compositor's"), "{text}");
-        assert!(
-            text.contains("bound there to woofer key press and release"),
-            "{text}"
-        );
-        assert!(!text.contains("Right Command"), "{text}");
-    }
-
-    #[test]
     fn the_picker_lists_the_keys() {
-        let mut app = App::keyed(&Config::default(), true);
+        let mut app = App::new(&Config::default());
         app.mode = Mode::Picker(0);
         let text = render(&app);
         for want in ["Right Option", "Right Shift", "Fn"] {

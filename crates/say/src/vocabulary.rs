@@ -618,8 +618,7 @@ mod tests {
         assert!(vocabulary.terms().is_empty());
     }
 
-    /// Notepad may start a file with one, and PowerShell 5 does whenever
-    /// it is told to write UTF-8.
+    /// An editor may start a file with one.
     #[test]
     fn a_byte_order_mark_is_not_part_of_the_first_term() {
         let dir = tempfile::tempdir().unwrap();
@@ -632,7 +631,7 @@ mod tests {
             [respelling("mise", "meez")]
         );
 
-        // PowerShell 5's `>` writes UTF-16, which is no vocabulary at all.
+        // UTF-16 is no vocabulary at all.
         let utf16: Vec<u8> = "\u{FEFF}Codex\r\n"
             .encode_utf16()
             .flat_map(u16::to_le_bytes)

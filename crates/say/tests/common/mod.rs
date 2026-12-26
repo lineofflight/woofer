@@ -113,44 +113,24 @@ pub fn wer(said: &str, heard: &str, read: Read) -> f64 {
     edits(said, heard, read) as f64 / words(said, read).len().max(1) as f64
 }
 
-/// The engine a round trip speaks through, each held to its own rates.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Engine {
-    Onnx,
-    CoreMl,
-}
-
-/// The engine this system speaks through: Core ML on a Mac, ONNX
-/// Runtime elsewhere.
-pub fn engine() -> Engine {
-    if cfg!(target_os = "macos") {
-        Engine::CoreMl
-    } else {
-        Engine::Onnx
-    }
-}
-
 /// The rate a round trip is held to on each engine, as each measured it;
-/// never loosened. NaN where it is not measured yet.
+/// never loosened. NaN where it is not measured yet. Core ML is the one
+/// engine now; another's rate is a field here.
 #[derive(Debug, Clone, Copy)]
 pub struct Held {
     pub coreml: f64,
-    pub onnx: f64,
 }
 
 impl Held {
     /// The rate for the engine the round trip runs on.
     pub fn here(self) -> f64 {
-        match engine() {
-            Engine::Onnx => self.onnx,
-            Engine::CoreMl => self.coreml,
-        }
+        self.coreml
     }
 }
 
 /// The voice each language's round trip is measured in: English's the
 /// default, picked by its round trip among the British voices, and
-/// elsewhere one of the language's own.
+/// another's one of the language's own.
 pub fn measuring(language: Language) -> &'static Voice {
     let id = match language {
         Language::English => say::voices::DEFAULT,
@@ -310,23 +290,18 @@ pub fn assert_held(language: Language, rate: f64, held: Held) {
     assert_no_worse(rate, held);
 }
 
-/// Fails unless `rate` is no worse than what `held` measured on this
-/// engine; passes where it is not measured yet.
+/// Fails unless `rate` is no worse than what `held` measured; passes
+/// where it is not measured yet.
 pub fn assert_no_worse(rate: f64, held: Held) {
     let measured = held.here();
     if measured.is_nan() {
-        eprintln!(
-            "{:.2}% through {:?}, not held there yet",
-            rate * 100.0,
-            engine()
-        );
+        eprintln!("{:.2}%, not held yet", rate * 100.0);
         return;
     }
     assert!(
         rate <= measured + 1e-9,
-        "{:.2}% against {:.2}% through {:?}",
+        "{:.2}% against {:.2}%",
         rate * 100.0,
-        measured * 100.0,
-        engine()
+        measured * 100.0
     );
 }

@@ -23,17 +23,13 @@ const HARD: [&str; 5] = [
     "Aujourd'hui, ils prennent en compte les deux nouveaux paramètres ; jette un œil quand tu peux.",
 ];
 
-/// The rates first measured through Core ML, and through ONNX on Linux,
-/// the mean of two runs each, its digits read as words first (see
-/// `tts::pocket::text`). Missed on both: veux-tu, and the silent letters
+/// The rates first measured through Core ML, the mean of two runs each,
+/// its digits read as words first (see `tts::pocket::text`). Missed:
+/// veux-tu, and the silent letters
 /// of ils prennent.
-const MAIN: Held = Held {
-    coreml: 0.025,
-    onnx: 0.025,
-};
+const MAIN: Held = Held { coreml: 0.025 };
 const HARD_NOW: Held = Held {
     coreml: 0.030555555555555555,
-    onnx: 0.024305555555555556,
 };
 
 #[test]

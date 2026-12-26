@@ -1,8 +1,7 @@
 //! listen, the part of woofer that types what you say: hold or tap one
 //! key, speak, and the words are typed into whatever has focus, such as
-//! an agent's prompt. Parakeet hears you, on the Neural Engine on a Mac
-//! and through ONNX Runtime elsewhere, and nothing you say leaves the
-//! machine. It was dictation; the `woofer` binary's daemon turns it on and
+//! an agent's prompt. Parakeet hears you, on the Neural Engine, and
+//! nothing you say leaves the machine. It was dictation; the `woofer` binary's daemon turns it on and
 //! off.
 
 pub mod audio;
@@ -24,7 +23,6 @@ pub mod pauses;
 pub mod project;
 pub mod secure;
 pub mod session;
-#[cfg(any(target_os = "macos", test))]
 pub mod smart_turn;
 pub mod tail;
 pub mod terminal;

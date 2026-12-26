@@ -14,7 +14,7 @@ Run it from the repository root with the standard library alone:
       [--local <NAME> <repo> <root> <path>...]... > <file.rs>
 
 Each `--table` or `--local` is a table of its own, named after it, so
-several repositories go in one file. `crates/say/src/tts/pocket/onnx_files.rs`
+several repositories go in one file. `crates/say/src/tts/pocket/kyutai_files.rs`
 holds Kyutai's state of each voice, daan's too, for the models Task 4b-i
 converted:
 
@@ -29,27 +29,25 @@ converted:
     python3 -I scripts/pin-models.py \\
       --table VOICES kyutai/pocket-tts-without-voice-cloning \\
       a7056f505a4a8ca72d8b5fb1440071d6f1a35739 "${states[@]}" \\
-      > crates/say/src/tts/pocket/onnx_files.rs
+      > crates/say/src/tts/pocket/kyutai_files.rs
 
-That table is all it holds, made online from Kyutai's tree; the ONNX
-bundles are pinned with lineofflight's other files, below.
+That table is all it holds, made online from Kyutai's tree.
 
 `--local` hashes a copy of a repository on disk in place of the
 repository: a tree made here and uploaded from, or files fetched from it
 and checked.
 
-The pins of lineofflight's repositories,
+The pins of lineofflight's repository,
 `crates/say/src/tts/pocket/lineofflight_files.rs`, are made from the
-repositories at the revisions woofer pins: the files of each pack say
+repository at the revision woofer pins: the files of each pack say
 fetches (a Core ML pack's four models, its tokenizer, embeddings, BOS
 latent and Kyutai's voices, and Mimi's initial state, which the packs
-share; an ONNX bundle's graphs, tokenizer and manifest), and Kyutai's
-states of the voices for the models Task 4b-iii converted. Each pack
-repository's history was squashed to one commit in November 2026,
-tagged `2026-11`; woofer pins that commit.
+share), and Kyutai's states of the voices for the models Task 4b-iii
+converted. The repository's history was squashed to one commit in
+November 2026, tagged `2026-11`; woofer pins that commit.
 
     packs=(dutch french english_2026-10 spanish portuguese german italian)
-    coreml=(constants_bin/mimi_init_state) onnx=() states=()
+    coreml=(constants_bin/mimi_init_state) states=()
     for pack in "${packs[@]}"; do
       for model in cond_prefill_ane flowlm_step_ane flow_decoder_fused mimi_decoder; do
         coreml+=("v2.1/$pack/$model.mlmodelc")
@@ -65,10 +63,6 @@ tagged `2026-11`; woofer pins that commit.
           *) coreml+=("v2.1/$pack/constants_bin/$voice.safetensors") ;;
         esac
       done
-      for file in bundle.json tokenizer.model flow_lm_main_int8.onnx \\
-          flow_lm_flow.onnx mimi_decoder.onnx text_conditioner.onnx; do
-        onnx+=("onnx/$pack/$file")
-      done
     done
     for model in spanish portuguese german italian; do
       for voice in "${voices[@]}" daan; do
@@ -78,8 +72,6 @@ tagged `2026-11`; woofer pins that commit.
     python3 -I scripts/pin-models.py \\
       --table COREML lineofflight/pocket-tts-coreml \\
         f056529a59b35950bfb67750b7e6a021e9db8376 "${coreml[@]}" \\
-      --table ONNX lineofflight/pocket-tts-onnx \\
-        ce39866d523c9267070bfbd6a76f6a9d2ae66be5 "${onnx[@]}" \\
       --table VOICES kyutai/pocket-tts-without-voice-cloning \\
         a7056f505a4a8ca72d8b5fb1440071d6f1a35739 "${states[@]}" \\
       > crates/say/src/tts/pocket/lineofflight_files.rs

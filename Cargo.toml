@@ -13,14 +13,11 @@ publish = false
 anyhow = "1"
 audioadapter-buffers = "5.1"
 clap = { version = "4.6", features = ["derive"] }
-# PulseAudio, on Linux alone, which listen records through: see
-# `listen::audio::capture`. Pure Rust; say still plays through ALSA.
-cpal = { version = "0.18", features = ["pulseaudio"] }
+cpal = "0.18"
 hound = "3"
 libc = "0.2"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", features = ["NSWorkspace", "NSRunningApplication"] }
-ort = "=2.0.0-rc.15"
 ratatui = "0.30.2"
 rubato = "5.0"
 serde = { version = "1", features = ["derive"] }
@@ -32,24 +29,6 @@ toml_edit = "0.25.15"
 tracing = "0.1"
 tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-windows-sys = { version = "0.61", features = [
-    "Wdk_System_Threading",
-    "Win32_Foundation",
-    "Win32_Media_Audio",
-    "Win32_NetworkManagement_IpHelper",
-    "Win32_Networking_WinSock",
-    "Win32_Security",
-    "Win32_Security_Cryptography",
-    "Win32_System_Diagnostics_Debug",
-    "Win32_System_Diagnostics_ToolHelp",
-    "Win32_System_Kernel",
-    "Win32_System_LibraryLoader",
-    "Win32_System_SystemInformation",
-    "Win32_System_Threading",
-    "Win32_System_Time",
-    "Win32_UI_Input_KeyboardAndMouse",
-    "Win32_UI_WindowsAndMessaging",
-] }
 
 [profile.release]
 lto = "thin"

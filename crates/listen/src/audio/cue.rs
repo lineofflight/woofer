@@ -2,11 +2,9 @@
 //! struck again faintly, the stop's a tone lower; and live mode's, two
 //! such notes, rising as it begins and falling as it ends, or, begun by a
 //! double tap, one rising from the start's note the first tap struck.
-//! Made here from plain tones, so every system plays the same ones and
-//! nothing ships but code.
-//! Each system's player wants a file, so they are written into the cache
-//! as WAV files, and played without waiting: by the sound server on a
-//! Mac, `pw-play` on Linux and `PlaySoundW` on Windows.
+//! Made here from plain tones, so nothing ships but code. The system's
+//! player wants a file, so they are written into the cache as WAV files,
+//! and played without waiting, by the sound server.
 
 use crate::audio::speech::share;
 use crate::engine::SAMPLE_RATE;
@@ -205,7 +203,6 @@ fn written(cache: &Path, cue: Cue) -> io::Result<PathBuf> {
 
 /// macOS: the system sound server, which loads a sound ahead and plays it
 /// at once, where `afplay` took a moment to start.
-#[cfg(target_os = "macos")]
 mod system {
     use core_foundation::base::TCFType;
     use core_foundation::url::{CFURL, CFURLRef};
@@ -238,71 +235,10 @@ mod system {
     }
 }
 
-/// Linux: PipeWire's `pw-play`, run for each cue.
-#[cfg(target_os = "linux")]
-mod system {
-    use std::path::{Path, PathBuf};
-    use std::process::{Command, Stdio};
-
-    pub struct Sound(PathBuf);
-
-    pub fn load(path: &Path) -> Result<Sound, String> {
-        Ok(Sound(path.to_path_buf()))
-    }
-
-    pub fn play(sound: &Sound) -> Result<(), String> {
-        let mut child = Command::new("pw-play")
-            .arg(&sound.0)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|e| format!("could not run pw-play: {e}"))?;
-        // Reaped on its own thread, so it leaves no zombie behind.
-        std::thread::spawn(move || {
-            if let Ok(status) = child.wait()
-                && !status.success()
-            {
-                tracing::debug!("pw-play failed: {status}");
-            }
-        });
-        Ok(())
-    }
-}
-
-/// Windows: `PlaySoundW`, which plays a file without waiting for it.
-#[cfg(windows)]
-mod system {
-    use std::os::windows::ffi::OsStrExt;
-    use std::path::Path;
-    use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_FILENAME, SND_NODEFAULT};
-
-    /// The file's path, wide and ending in a nul.
-    pub struct Sound(Vec<u16>);
-
-    pub fn load(path: &Path) -> Result<Sound, String> {
-        Ok(Sound(path.as_os_str().encode_wide().chain([0]).collect()))
-    }
-
-    pub fn play(sound: &Sound) -> Result<(), String> {
-        // With SND_NODEFAULT, a file that cannot be played plays nothing
-        // rather than the default alert.
-        let flags = SND_FILENAME | SND_ASYNC | SND_NODEFAULT;
-        // SAFETY: a nul-terminated wide path, which outlives the call.
-        let played = unsafe { PlaySoundW(sound.0.as_ptr(), std::ptr::null_mut(), flags) };
-        match played {
-            0 => Err("Windows would not play it".into()),
-            _ => Ok(()),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::Language;
     use crate::engine::{self, SAMPLE_RATE};
-    use common::Os;
     use common::paths::Paths;
     use std::ffi::OsString;
 
@@ -404,7 +340,7 @@ mod tests {
     /// The cache directory woofer would use with `HOME` at `home`.
     fn cache(home: &Path) -> PathBuf {
         let home = OsString::from(home);
-        Paths::resolve(Os::HERE, |name| (name == "HOME").then(|| home.clone())).cache
+        Paths::resolve(|name| (name == "HOME").then(|| home.clone())).cache
     }
 
     #[test]
@@ -454,46 +390,44 @@ mod tests {
 
     /// The stop sound plays as the key comes up, and the microphone hears
     /// it in the tail a dictation records past the key, over the end of
-    /// the last word. Neither model hears a word more or less for it, at
+    /// the last word. The model hears no word more or less for it, at
     /// its own level or 3 times that, played with the key or 100 ms after,
-    /// once the speakers are back up. Needs both models: `cargo test
+    /// once the speakers are back up. Needs the model: `cargo test
     /// --release -p listen --lib audio::cue -- --ignored`.
     #[test]
-    #[ignore = "needs both models"]
+    #[ignore = "needs the model"]
     fn the_stop_sound_heard_in_the_tail_adds_no_words() {
         let ms = |ms: u64| (SAMPLE_RATE as u64 * ms / 1000) as usize;
         let tail = ms(crate::tail::BASE.as_millis() as u64);
         let stop = Cue::Stop.heard();
         let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
-        for language in [Language::English, Language::Any] {
-            let mut engine = engine::load(language, &common::paths::cache_dir(), false).unwrap();
-            let mut hear =
-                |audio: &[f32]| words(&engine::transcribe(engine.as_mut(), audio, ms(80)).unwrap());
-            for name in ["short", "refactor", "pause", "question", "review", "long"] {
-                let audio = engine::read_wav(&fixtures.join(format!("{name}.wav"))).unwrap();
-                // The key comes up as speech ends, or up to 200 ms before.
-                for early in [0, 100, 200] {
-                    let key = speech_end(&audio) - ms(early);
-                    let mut recorded = audio[..(key + tail).min(audio.len())].to_vec();
-                    recorded.resize(key + tail, 0.0);
-                    let clean = hear(&recorded);
-                    for (after, gain) in [(0, 1.0), (0, 3.0), (100, 1.0), (100, 3.0)] {
-                        let mut heard = recorded.clone();
-                        for (s, c) in heard[key + ms(after)..].iter_mut().zip(&stop) {
-                            *s += gain * c;
-                        }
-                        assert_eq!(
-                            hear(&heard),
-                            clean,
-                            "{language:?}, {name}: the key {early} ms early, the sound {after} ms after it at {gain}x"
-                        );
+        let mut engine = engine::load(&common::paths::cache_dir(), false).unwrap();
+        let mut hear =
+            |audio: &[f32]| words(&engine::transcribe(engine.as_mut(), audio, ms(80)).unwrap());
+        for name in ["short", "refactor", "pause", "question", "review", "long"] {
+            let audio = engine::read_wav(&fixtures.join(format!("{name}.wav"))).unwrap();
+            // The key comes up as speech ends, or up to 200 ms before.
+            for early in [0, 100, 200] {
+                let key = speech_end(&audio) - ms(early);
+                let mut recorded = audio[..(key + tail).min(audio.len())].to_vec();
+                recorded.resize(key + tail, 0.0);
+                let clean = hear(&recorded);
+                for (after, gain) in [(0, 1.0), (0, 3.0), (100, 1.0), (100, 3.0)] {
+                    let mut heard = recorded.clone();
+                    for (s, c) in heard[key + ms(after)..].iter_mut().zip(&stop) {
+                        *s += gain * c;
                     }
+                    assert_eq!(
+                        hear(&heard),
+                        clean,
+                        "{name}: the key {early} ms early, the sound {after} ms after it at {gain}x"
+                    );
                 }
             }
         }
     }
 
-    /// On a Mac the sound server loads each, as it would before playing.
+    /// The sound server loads each, as it would before playing.
     #[test]
     fn the_written_cues_load() {
         let home = tempfile::tempdir().unwrap();

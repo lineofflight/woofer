@@ -1,8 +1,7 @@
 //! listen's settings' state and what each key does to it. No terminal and
 //! no I/O: `update` returns effects for `woofer config` to carry out.
 
-use crate::config::{Config, Key as Hotkey, Language};
-use common::Os;
+use crate::config::{Config, Key as Hotkey};
 
 /// The background volumes offered, as a percentage of yours.
 pub const VOLUMES: [u32; 6] = [0, 10, 20, 30, 50, 100];
@@ -25,45 +24,25 @@ pub enum Key {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Row {
     Key,
-    Language,
     Sounds,
     BackgroundVolume,
     History,
     Vocabulary,
 }
 
-/// Every row there is; `rows` gives those this system offers.
-pub const ALL: [Row; 6] = [
+/// The rows, top to bottom.
+pub const ALL: [Row; 5] = [
     Row::Key,
-    Row::Language,
     Row::Sounds,
     Row::BackgroundVolume,
     Row::History,
     Row::Vocabulary,
 ];
 
-/// The rows this system offers, top to bottom.
-pub fn rows() -> Vec<Row> {
-    rows_on(Os::HERE)
-}
-
-/// The rows offered on `os`: Language only where it picks the model, and
-/// Vocabulary only on a Mac, whose model learns a project's.
-pub fn rows_on(os: Os) -> Vec<Row> {
-    ALL.into_iter()
-        .filter(|&row| match row {
-            Row::Language => Language::offered(os),
-            Row::Vocabulary => os == Os::Mac,
-            Row::Key | Row::Sounds | Row::BackgroundVolume | Row::History => true,
-        })
-        .collect()
-}
-
 impl Row {
     pub fn label(self) -> &'static str {
         match self {
             Row::Key => "Key",
-            Row::Language => "Language",
             Row::Sounds => "Sounds",
             Row::BackgroundVolume => "Background",
             Row::History => "History",
@@ -76,7 +55,6 @@ impl Row {
     pub fn help(self) -> &'static str {
         match self {
             Row::Key => "tap or hold to dictate",
-            Row::Language => "English, or any of 25 languages",
             Row::Sounds => "a sound as dictation starts and stops",
             Row::BackgroundVolume => {
                 "how loud the Mac's other sound plays while you dictate, as a percentage of your volume"
@@ -91,7 +69,6 @@ impl Row {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Setting {
     Key(Hotkey),
-    Language(Language),
     Sounds(bool),
     BackgroundVolume(u32),
     History(bool),
@@ -117,11 +94,7 @@ pub enum Mode {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct App {
-    /// Whether woofer watches the key itself; where the compositor binds
-    /// it, the Key row only says so.
-    pub own_key: bool,
     pub key: Hotkey,
-    pub language: Language,
     pub sounds: bool,
     pub background_volume: u32,
     pub history: bool,
@@ -144,15 +117,8 @@ fn cycle<T: Copy + PartialEq>(all: &[T], current: T, forward: bool) -> T {
 
 impl App {
     pub fn new(config: &Config) -> App {
-        App::keyed(config, crate::keys::OWN)
-    }
-
-    /// As `new`, with whether the key is woofer's own given.
-    pub fn keyed(config: &Config, own_key: bool) -> App {
         App {
-            own_key,
             key: config.key,
-            language: config.language,
             sounds: config.sounds,
             background_volume: config.background.volume,
             history: config.history,
@@ -164,7 +130,7 @@ impl App {
     }
 
     pub fn row(&self) -> Row {
-        rows()[self.cursor]
+        ALL[self.cursor]
     }
 
     pub fn update(&mut self, key: Key) -> Vec<Effect> {
@@ -186,19 +152,14 @@ impl App {
         match key {
             Key::Up if self.cursor == 0 => return vec![Effect::Leave],
             Key::Up => self.cursor -= 1,
-            Key::Down => self.cursor = (self.cursor + 1).min(rows().len() - 1),
+            Key::Down => self.cursor = (self.cursor + 1).min(ALL.len() - 1),
             Key::Esc | Key::Char('q') => return vec![Effect::Quit],
             Key::Enter => match self.row() {
-                Row::Key if self.own_key => {
+                Row::Key => {
                     let at = Hotkey::ALL.iter().position(|k| *k == self.key).unwrap_or(0);
                     self.mode = Mode::Picker(at);
                 }
-                Row::Key => {}
-                Row::Language
-                | Row::Sounds
-                | Row::BackgroundVolume
-                | Row::History
-                | Row::Vocabulary => {
+                Row::Sounds | Row::BackgroundVolume | Row::History | Row::Vocabulary => {
                     return self.cycle(true);
                 }
             },
@@ -212,14 +173,9 @@ impl App {
     /// Step the current row's choice in place.
     fn cycle(&mut self, forward: bool) -> Vec<Effect> {
         match self.row() {
-            Row::Key if !self.own_key => vec![],
             Row::Key => {
                 self.key = cycle(&Hotkey::ALL, self.key, forward);
                 self.save(Setting::Key(self.key))
-            }
-            Row::Language => {
-                self.language = cycle(&Language::ALL, self.language, forward);
-                self.save(Setting::Language(self.language))
             }
             Row::Sounds => {
                 self.sounds = !self.sounds;
@@ -260,10 +216,8 @@ impl App {
 mod tests {
     use super::*;
 
-    /// With a key of woofer's own, as on a Mac, whatever system runs the
-    /// tests.
     fn app() -> App {
-        App::keyed(&Config::default(), true)
+        App::new(&Config::default())
     }
 
     #[test]
@@ -274,7 +228,7 @@ mod tests {
         for _ in 0..9 {
             a.update(Key::Down);
         }
-        assert_eq!(a.row(), *rows().last().unwrap());
+        assert_eq!(a.row(), *ALL.last().unwrap());
     }
 
     #[test]
@@ -296,28 +250,13 @@ mod tests {
         assert_eq!(a.key, Hotkey::Fn);
     }
 
-    /// Down from the first row to `row`, which this system offers.
+    /// Down from the first row to `row`.
     fn down_to(a: &mut App, row: Row) {
-        let at = rows().iter().position(|r| *r == row).unwrap();
+        let at = ALL.iter().position(|r| *r == row).unwrap();
         for _ in 0..at {
             a.update(Key::Down);
         }
         assert_eq!(a.row(), row);
-    }
-
-    #[test]
-    #[cfg(not(target_os = "macos"))]
-    fn enter_flips_the_language() {
-        let mut a = app();
-        down_to(&mut a, Row::Language);
-        assert_eq!(
-            a.update(Key::Enter),
-            vec![Effect::Save(Setting::Language(Language::Any))]
-        );
-        assert_eq!(
-            a.update(Key::Left),
-            vec![Effect::Save(Setting::Language(Language::English))]
-        );
     }
 
     #[test]
@@ -343,7 +282,6 @@ mod tests {
             help,
             [
                 "tap or hold to dictate",
-                "English, or any of 25 languages",
                 "a sound as dictation starts and stops",
                 "how loud the Mac's other sound plays while you dictate, as a percentage of your volume",
                 "keeps the last 10 for woofer history; off forgets them",
@@ -354,7 +292,6 @@ mod tests {
 
     /// Off by default: it runs Apple's model on a project's docs.
     #[test]
-    #[cfg(target_os = "macos")]
     fn enter_toggles_learning_a_project_s_vocabulary() {
         let mut a = app();
         assert!(!a.learn_vocabulary);
@@ -367,37 +304,6 @@ mod tests {
             a.update(Key::Left),
             vec![Effect::Save(Setting::Vocabulary(false))]
         );
-    }
-
-    /// A Mac's one model hears every language, so there is no Language
-    /// there, and hears every dictation again, with nothing to turn off.
-    /// Elsewhere Language picks the model. Only a Mac has Apple's model to
-    /// learn a project's vocabulary with.
-    #[test]
-    fn language_is_a_row_everywhere_but_a_mac_and_vocabulary_on_a_mac_alone() {
-        assert_eq!(
-            rows_on(Os::Mac),
-            [
-                Row::Key,
-                Row::Sounds,
-                Row::BackgroundVolume,
-                Row::History,
-                Row::Vocabulary
-            ]
-        );
-        for os in [Os::Linux, Os::Windows] {
-            assert_eq!(
-                rows_on(os),
-                [
-                    Row::Key,
-                    Row::Language,
-                    Row::Sounds,
-                    Row::BackgroundVolume,
-                    Row::History
-                ],
-                "{os:?}"
-            );
-        }
     }
 
     #[test]
@@ -445,16 +351,6 @@ mod tests {
     fn q_and_esc_quit_from_the_list() {
         assert_eq!(app().update(Key::Char('q')), vec![Effect::Quit]);
         assert_eq!(app().update(Key::Esc), vec![Effect::Quit]);
-    }
-
-    #[test]
-    fn where_the_compositor_binds_the_key_the_key_row_cannot_change() {
-        let mut a = App::keyed(&Config::default(), false);
-        assert!(a.update(Key::Enter).is_empty());
-        assert_eq!(a.mode, Mode::List);
-        assert!(a.update(Key::Right).is_empty());
-        assert!(a.update(Key::Left).is_empty());
-        assert!(!a.changed);
     }
 
     #[test]

@@ -25,19 +25,16 @@ const HARD: [&str; 5] = [
 ];
 
 /// The rates measured in rafael on Kyutai's 6-layer model, through Core
-/// ML and through ONNX on Linux, the mean of two runs each, its digits
-/// read as words first (see `tts::pocket::text`): under charles's, who
-/// measured it before him, 3.57% and 16.42% through Core ML, and through
-/// ONNX 2.44% and 14.61% against his 2.32% and 19.80%. Missed: testes
+/// ML, the mean of two runs each, its digits read as words first (see
+/// `tts::pocket::text`): under charles's, who measured it before him,
+/// 3.57% and 16.42%. Missed: testes
 /// heard as textes in both runs, the três of 3 testes, Docker, and API
 /// and JSON heard as other words in both runs.
 const MAIN: Held = Held {
     coreml: 0.014285714285714285,
-    onnx: 0.024358974358974356,
 };
 const HARD_NOW: Held = Held {
     coreml: 0.12853146853146852,
-    onnx: 0.1461072261072261,
 };
 
 #[test]

@@ -19,7 +19,7 @@ use ratatui::crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers
 use say::config::{self, Config, Overrides, Settings};
 use say::models;
 use say::project;
-use say::settings::{self, Os};
+use say::settings;
 use say::vocabulary::{self, Vocabulary};
 use say::voices::Voice;
 use std::io::IsTerminal;
@@ -44,7 +44,7 @@ pub fn run(runtime: Handle, base_url: String) -> Result<()> {
         bail!(
             "config {}: {}; fix it by hand, then run woofer config again",
             path.display(),
-            config::invalid(&text, e.span(), e.message())
+            settings::invalid(&text, e.span(), e.message())
         );
     }
     let home = config::home();
@@ -62,7 +62,7 @@ pub fn run(runtime: Handle, base_url: String) -> Result<()> {
         .ok()
         .and_then(|cwd| project_here(&config, &cwd, home.as_deref()));
     let file = config::tilde(&path, home.as_deref());
-    let mut app = App::new(config.settings(), project, status).on(Os::HERE);
+    let mut app = App::new(config.settings(), project, status);
     app.vocabulary = Vocabulary::open(Some(path.with_file_name(vocabulary::FILE)));
     app.cache_dir = models::cache_dir().ok();
     app.set_named_agents(named_agents(&config));
@@ -562,15 +562,9 @@ mod tests {
         );
     }
 
-    /// `name`, written here with `/`, as this system writes a path:
-    /// with `\` on Windows.
-    fn native(name: &str) -> String {
-        name.replace('/', std::path::MAIN_SEPARATOR_STR)
-    }
-
     /// A fresh directory `name` under `root`.
     fn dir(root: &Path, name: &str) -> std::path::PathBuf {
-        let dir = root.join(native(name));
+        let dir = root.join(name);
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }
@@ -623,14 +617,14 @@ mod tests {
         dir(home, "code/website/.git");
         assert_eq!(
             project_here(&none, &deep, Some(home)),
-            project(&native("~/code/website"), Overrides::default()),
+            project("~/code/website", Overrides::default()),
             "a repository's root, from ~"
         );
         let worktree = dir(home, "code/website-wt");
         std::fs::write(worktree.join(".git"), "gitdir: elsewhere\n").unwrap();
         assert_eq!(
             project_here(&none, &worktree, Some(home)),
-            project(&native("~/code/website-wt"), Overrides::default()),
+            project("~/code/website-wt", Overrides::default()),
             "a worktree's .git is a file"
         );
 

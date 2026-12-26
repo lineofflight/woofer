@@ -89,7 +89,7 @@ type Project = dyn Fn(&Path, &str) -> Result<Projection>;
 /// The backend of the pack in a directory.
 type LoadBackend = dyn Fn(&Path) -> Result<Box<dyn Backend>>;
 
-/// What a clone loads its models with: a test's fakes, or this system's.
+/// What a clone loads its models with: a test's fakes, or the real ones.
 struct Cloner {
     encoder: Box<LoadEncoder>,
     projection: Box<Project>,
@@ -97,8 +97,8 @@ struct Cloner {
 }
 
 impl Cloner {
-    /// This system's: the encoder and the projections from the cache, and
-    /// each pack through Core ML on a Mac, ONNX Runtime elsewhere.
+    /// The real ones: the encoder and the projections from the cache, and
+    /// each pack through its backend.
     fn here() -> Cloner {
         Cloner {
             encoder: Box::new(|cache, token| {
@@ -143,7 +143,7 @@ impl Cloner {
         let mut languages = Vec::new();
         for language in Language::offered() {
             let (Some(pack), Some(name)) =
-                (packs::dir(cache, language), packs::HERE.pack_name(language))
+                (packs::dir(cache, language), packs::pack_name(language))
             else {
                 continue;
             };
@@ -174,7 +174,7 @@ impl Cloner {
 fn forget(dir: &Path) -> Result<()> {
     for name in Language::ALL
         .into_iter()
-        .filter_map(|l| packs::HERE.pack_name(l))
+        .filter_map(|l| packs::pack_name(l))
     {
         let file = dir.join(format!("{name}.safetensors"));
         match std::fs::remove_file(&file) {
@@ -192,7 +192,6 @@ fn forget(dir: &Path) -> Result<()> {
 fn private_dir(dir: &Path) -> Result<()> {
     let mut builder = std::fs::DirBuilder::new();
     builder.recursive(true);
-    #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
     builder
         .create(dir)
@@ -202,7 +201,6 @@ fn private_dir(dir: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tts::pocket::packs::HERE;
     use crate::tts::pocket::safetensors;
     use crate::tts::pocket::tests::{Fake, write_pack};
     use std::sync::{Arc, Mutex};
@@ -242,7 +240,7 @@ mod tests {
     #[test]
     fn a_clone_writes_the_latents_and_a_state_per_cached_pack() {
         let cache = tempfile::tempdir().unwrap();
-        write_pack(cache.path(), HERE, Language::English, 126);
+        write_pack(cache.path(), Language::English, 126);
         let data = tempfile::tempdir().unwrap();
         let voices = data.path().join("voices");
         let dir = voices.join("me");
@@ -273,7 +271,6 @@ mod tests {
         let english = std::fs::read(dir.join("english_2026-10.safetensors")).unwrap();
         let english = safetensors::snapshot(&english).unwrap();
         assert_eq!(english.positions, 1 + 64, "BOS, then a latent a position");
-        #[cfg(unix)]
         for made in [&voices, &dir] {
             use std::os::unix::fs::PermissionsExt;
             let mode = std::fs::metadata(made).unwrap().permissions().mode();

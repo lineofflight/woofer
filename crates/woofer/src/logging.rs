@@ -1,23 +1,16 @@
 //! Where woofer logs and what gets through. The daemon the service
 //! manager runs writes daily rotating files, `woofer.log` in
 //! `common::paths::log_dir()`, seven kept, both parts in one, each line
-//! naming its crate; everything else writes to stderr. On Windows either
-//! goes through a queue, since a console holds whoever writes to it for
-//! as long as text is selected in it.
+//! naming its crate; everything else writes to stderr.
 
 use anyhow::Context;
 use std::path::Path;
-use tracing_appender::non_blocking::WorkerGuard;
 use tracing_appender::rolling::{RollingFileAppender, Rotation};
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::fmt::writer::BoxMakeWriter;
 
 /// The crates whose logging is woofer's own.
 const OWN: [&str; 4] = ["say", "listen", "woofer", "common"];
-
-/// Where tracing writes, and what flushes it when dropped, if anything
-/// must.
-pub type Log = (BoxMakeWriter, Option<WorkerGuard>);
 
 /// What the log lets through, with `RUST_LOG` as `asked`: each of woofer's
 /// own crates at info, unless that names a level for the crate, or one
@@ -51,8 +44,8 @@ pub fn filter(asked: Option<&str>) -> EnvFilter {
 
 /// A daily rotating appender in `common::paths::log_dir()`, named
 /// `woofer.log.<date>` (UTC), the last 7 days kept. Used only by the
-/// daemon launchd or Task Scheduler runs, and on Windows by its
-/// supervisor; `woofer run` in a terminal keeps logging there directly.
+/// daemon launchd runs; `woofer run` in a terminal keeps logging there
+/// directly.
 pub fn writer() -> anyhow::Result<RollingFileAppender> {
     writer_in(&common::paths::log_dir())
 }
@@ -72,45 +65,26 @@ fn writer_in(dir: &Path) -> anyhow::Result<RollingFileAppender> {
 
 /// Only the daemon the OS starts writes to the rotating log files: a
 /// `woofer run` started by hand always has a terminal on stdout, launchd's
-/// job never does. `forced` is `--log-files`, for a daemon that cannot be
-/// told apart that way: Task Scheduler's, whose console is hidden.
+/// job never does. `forced` is `--log-files`, which launchd's job is told
+/// all the same.
 pub fn to_files(is_daemon: bool, forced: bool, stdout_is_terminal: bool) -> bool {
     is_daemon && (forced || !stdout_is_terminal)
 }
 
-/// `writer` behind a queue, with a thread of its own to do the writing,
-/// so that nothing which logs ever waits on it.
-pub fn queued(writer: impl std::io::Write + Send + 'static) -> Log {
-    let (writer, flush) = tracing_appender::non_blocking(writer);
-    (BoxMakeWriter::new(writer), Some(flush))
-}
-
 /// Where tracing writes: the daily rotating files with `files`, for the
 /// daemon the service manager runs, else stderr, as `woofer run` in a
-/// terminal always has; on Windows either behind a queue.
-pub fn open(files: bool) -> anyhow::Result<Log> {
-    if files {
-        return Ok(files_log(writer()?));
-    }
-    Ok(if cfg!(windows) {
-        queued(std::io::stderr())
+/// terminal always has. Neither is behind a queue: each line is written
+/// as it is logged, so that `restart`'s exec, which flushes nothing,
+/// loses none.
+pub fn open(files: bool) -> anyhow::Result<BoxMakeWriter> {
+    Ok(if files {
+        BoxMakeWriter::new(writer()?)
     } else {
-        (BoxMakeWriter::new(std::io::stderr), None)
+        BoxMakeWriter::new(std::io::stderr)
     })
 }
 
-/// The daily files as the daemon writes to them: on Windows behind a
-/// queue; elsewhere unbuffered, each line in the file as it is logged,
-/// so that `restart`'s exec, which flushes nothing, loses none.
-fn files_log(files: RollingFileAppender) -> Log {
-    if cfg!(windows) {
-        queued(files)
-    } else {
-        (BoxMakeWriter::new(files), None)
-    }
-}
-
-/// `ended`, how the daemon or its supervisor ended, with an error logged
+/// `ended`, how the daemon ended, with an error logged
 /// first if the log is `to_files` because told to be: what `main` prints
 /// of an error then goes to a console no one sees.
 pub fn noted(ended: anyhow::Result<()>, to_files: bool) -> anyhow::Result<()> {
@@ -203,19 +177,6 @@ mod tests {
         assert_eq!(logged(Some("warn")), [NOTHING, NOTHING]);
     }
 
-    /// Nothing that logs waits on the writer, and nothing logged is
-    /// lost: it is all written by the time the guard is gone.
-    #[test]
-    fn a_queued_log_is_written_once_its_guard_is_dropped() {
-        use tracing_subscriber::fmt::MakeWriter;
-        let captured = Captured::default();
-        let (log, flush) = queued(captured.clone());
-        std::io::Write::write_all(&mut log.make_writer(), b"a line\n").unwrap();
-        assert!(flush.is_some(), "what flushes it");
-        drop(flush);
-        assert_eq!(*captured.0.lock().unwrap(), b"a line\n");
-    }
-
     #[test]
     fn only_run_without_a_terminal_logs_to_files() {
         assert!(to_files(true, false, false));
@@ -247,15 +208,13 @@ mod tests {
         assert!(names[0].starts_with("woofer.log."), "{names:?}");
     }
 
-    /// `restart` execs with nothing flushed: off Windows, a line the
-    /// daemon logs is in its file before the call that logged it returns.
-    #[cfg(unix)]
+    /// `restart` execs with nothing flushed: a line the daemon logs is in
+    /// its file before the call that logged it returns.
     #[test]
     fn a_line_the_daemon_logs_is_in_its_file_at_once() {
         let dir = tempfile::tempdir().unwrap();
         super::keep_every_line();
-        let (log, flush) = files_log(writer_in(dir.path()).unwrap());
-        assert!(flush.is_none(), "a queue an exec would lose");
+        let log = BoxMakeWriter::new(writer_in(dir.path()).unwrap());
         let subscriber = tracing_subscriber::fmt()
             .with_writer(log)
             .with_ansi(false)

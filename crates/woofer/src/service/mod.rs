@@ -6,23 +6,18 @@
 //! manager. `woofer dictation on` and `off` ask the daemon to turn listen on
 //! or off, which it remembers: `woofer dictation on` runs woofer first if it
 //! does not answer, and `woofer dictation off` with no daemon saves listen
-//! off in `parts.toml`. On a Mac, `woofer dictation on` in a terminal then
-//! walks you through the grants listen waits for (`checklist`).
+//! off in `parts.toml`. `woofer dictation on` in a terminal then walks you
+//! through the grants listen waits for (`checklist`).
 //!
-//! macOS registers one LaunchAgent (`macos`) and Windows one logon task
-//! with Task Scheduler (`windows`), each behind its own `cfg`; Linux has
-//! neither, and says where to run the daemon instead. What they share,
-//! waiting for say and listen to come on and for woofer to end, stopping a
-//! say no daemon runs and the environment the daemon is handed, is here.
-//! launchd starts a daemon that crashed again; on Windows woofer does, as
-//! the daemon's `supervise`r.
+//! The service manager is launchd, which runs one LaunchAgent (`macos`)
+//! and starts a daemon that crashed again; another system's goes in a
+//! module beside it, behind `start_daemon` and `unregister`. What any
+//! would share, waiting for say and listen to come on and for woofer to
+//! end, stopping a say no daemon runs and the environment the daemon is
+//! handed, is here.
 
-#[cfg(target_os = "macos")]
 mod macos;
-#[cfg(any(windows, test))]
-mod windows;
 
-#[cfg(target_os = "macos")]
 use crate::checklist::{self, Checklist, Pane, Step};
 use crate::daemon::parts::{self, Parts};
 use crate::daemon::protocol::{self, DaemonStatus, PartState, Request};
@@ -30,12 +25,10 @@ use crate::out;
 use say::mcp::{self, Probe};
 use std::ffi::OsString;
 use std::path::Path;
-#[cfg(any(target_os = "macos", windows))]
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-/// The daemon's label with the service manager: its launchd job on a
-/// Mac.
+/// The daemon's label with the service manager: its launchd job.
 pub const LABEL: &str = "ht.lineofflig.woofer";
 
 /// What `woofer start` does about woofer, as `start_plan` decides it.
@@ -57,12 +50,10 @@ enum Start {
 }
 
 /// What `woofer start` does, from the `daemon`'s status, if it answers,
-/// what answers on say's port, and whether a service manager runs woofer,
-/// `managed`. Another service there, or a say no woofer of this home's
-/// runs, is refused: starting woofer again would not get past it. Nor is
-/// a failed say started again without a service manager, as on Linux,
-/// where woofer is the session's to run.
-fn start_plan(daemon: Option<&DaemonStatus>, probe: &Probe, managed: bool) -> Start {
+/// and what answers on say's port. Another service there, or a say no
+/// woofer of this home's runs, is refused: starting woofer again would
+/// not get past it.
+fn start_plan(daemon: Option<&DaemonStatus>, probe: &Probe) -> Start {
     let port = common::port();
     let ours = daemon
         .is_some_and(|daemon| matches!(daemon.say.state, PartState::On | PartState::Starting));
@@ -87,13 +78,7 @@ fn start_plan(daemon: Option<&DaemonStatus>, probe: &Probe, managed: bool) -> St
         PartState::On => Start::Running(daemon.pid),
         PartState::Failed => {
             let why = daemon.say.detail.as_deref().unwrap_or("failed");
-            if managed {
-                Start::Restart(why.to_string())
-            } else {
-                Start::Refused(format!(
-                    "speech failed: {why}; start `woofer run` again from your session"
-                ))
-            }
+            Start::Restart(why.to_string())
         }
         PartState::Starting | PartState::Waiting | PartState::Off => Start::Wait,
     }
@@ -112,8 +97,7 @@ pub async fn start() -> anyhow::Result<()> {
         tokio::time::sleep(Duration::from_millis(500)).await;
         daemon = protocol::status(&socket);
     }
-    let managed = cfg!(any(target_os = "macos", windows));
-    match start_plan(daemon.as_ref(), &probe, managed) {
+    match start_plan(daemon.as_ref(), &probe) {
         Start::Refused(why) => anyhow::bail!("{why}"),
         Start::Running(pid) => {
             out!("woofer running (pid {pid}).");
@@ -133,32 +117,26 @@ pub async fn start() -> anyhow::Result<()> {
 
 /// Turns listen on in the daemon, starting the daemon first if it does
 /// not answer. listen's model is fetched first, in the foreground, so the
-/// first start is not a silent download in the background. Then, on a Mac
-/// in a terminal, walks through the grants listen waits for; from a
-/// script, fails saying which it waits for; else waits for listen to come
-/// on.
+/// first start is not a silent download in the background. Then, in a
+/// terminal, walks through the grants listen waits for; from a script,
+/// fails saying which it waits for; else waits for listen to come on.
 pub async fn listen_on() -> anyhow::Result<()> {
-    let (config, _) = listen::config::Config::load(&common::paths::config_file());
-    listen::models::ensure(&common::paths::cache_dir(), &config)?;
+    use std::io::IsTerminal;
+    listen::models::ensure(&common::paths::cache_dir())?;
     ensure_daemon().await?;
     let socket = common::paths::socket();
     protocol::outcome(&protocol::ask(&socket, &Request::On)?)?;
-    #[cfg(target_os = "macos")]
-    {
-        use std::io::IsTerminal;
-        if std::io::stdout().is_terminal() {
-            return grant_listen(&socket).await;
-        }
-        if let Some(waiting) = checklist::scripted(protocol::status(&socket).as_ref()) {
-            anyhow::bail!("{waiting}");
-        }
+    if std::io::stdout().is_terminal() {
+        return grant_listen(&socket).await;
+    }
+    if let Some(waiting) = checklist::scripted(protocol::status(&socket).as_ref()) {
+        anyhow::bail!("{waiting}");
     }
     wait_for_listen(&socket).await
 }
 
 /// The checklist, against the daemon on `socket`, until listen is on or
 /// cannot be; Ctrl+C leaves listen on, waiting for any grant it lacks.
-#[cfg(target_os = "macos")]
 async fn grant_listen(socket: &Path) -> anyhow::Result<()> {
     let (config, _) = listen::config::Config::load(&common::paths::config_file());
     let mut checklist = Checklist::new(config.key.label(), Instant::now());
@@ -177,7 +155,6 @@ async fn grant_listen(socket: &Path) -> anyhow::Result<()> {
 
 /// Asks the daemon on `socket` how listen is doing once a second, and does
 /// what `checklist` makes of it.
-#[cfg(target_os = "macos")]
 async fn walk(socket: &Path, checklist: &mut Checklist) -> anyhow::Result<()> {
     loop {
         let status = protocol::status(socket);
@@ -200,7 +177,6 @@ async fn walk(socket: &Path, checklist: &mut Checklist) -> anyhow::Result<()> {
 }
 
 /// Opens System Settings at `pane`.
-#[cfg(target_os = "macos")]
 fn open(pane: Pane) {
     if let Err(e) = Command::new("open").arg(pane.url()).status() {
         tracing::warn!("cannot open System Settings: {e}");
@@ -343,51 +319,14 @@ async fn wait_for_end(socket: &Path) -> anyhow::Result<()> {
 }
 
 /// Registers the daemon with launchd if needed, and starts it.
-#[cfg(target_os = "macos")]
 fn start_daemon() -> anyhow::Result<()> {
     macos::register()
 }
 
-/// Registers the daemon with Task Scheduler if needed, and runs it.
-#[cfg(windows)]
-fn start_daemon() -> anyhow::Result<()> {
-    windows::schedule()
-}
-
-/// Where to run the daemon instead: Linux has no service manager woofer
-/// registers with, and listen needs the compositor's session, where
-/// Wayland's variables are.
-#[cfg(not(any(target_os = "macos", windows)))]
-fn start_daemon() -> anyhow::Result<()> {
-    anyhow::bail!(
-        "woofer is not running; run `woofer run` from your session (`exec woofer run` in sway's config)"
-    )
-}
-
 /// Takes the daemon out of launchd, given whether it was running and is
 /// now stopped: whether anything of this home's was there to take out.
-#[cfg(target_os = "macos")]
 fn unregister(stopped: bool) -> anyhow::Result<bool> {
     macos::unregister(stopped)
-}
-
-/// Takes the daemon out of Task Scheduler, as `unregister` does on a Mac.
-#[cfg(windows)]
-fn unregister(stopped: bool) -> anyhow::Result<bool> {
-    windows::unregister(stopped)
-}
-
-/// Nothing registers woofer on Linux.
-#[cfg(not(any(target_os = "macos", windows)))]
-fn unregister(_stopped: bool) -> anyhow::Result<bool> {
-    Ok(false)
-}
-
-/// Runs the daemon and starts it again whenever it ends any way but
-/// cleanly, until it does or the task that runs this is ended.
-#[cfg(windows)]
-pub fn supervise() -> anyhow::Result<()> {
-    windows::supervise()
 }
 
 /// The variables that move woofer's files or say's port, from `var`, this
@@ -396,23 +335,16 @@ pub fn supervise() -> anyhow::Result<()> {
 /// handed to it, and it reads the config `woofer config` edits and answers
 /// where the commands look.
 pub fn passed_on(var: impl Fn(&str) -> Option<OsString>) -> Vec<(&'static str, String)> {
-    [
-        "XDG_CONFIG_HOME",
-        "XDG_DATA_HOME",
-        "XDG_CACHE_HOME",
-        "XDG_RUNTIME_DIR",
-        "WOOFER_PORT",
-    ]
-    .into_iter()
-    .filter_map(|name| {
-        let value = var(name).filter(|value| !value.is_empty())?;
-        Some((name, value.to_string_lossy().into_owned()))
-    })
-    .collect()
+    ["XDG_CONFIG_HOME", "XDG_DATA_HOME", "WOOFER_PORT"]
+        .into_iter()
+        .filter_map(|name| {
+            let value = var(name).filter(|value| !value.is_empty())?;
+            Some((name, value.to_string_lossy().into_owned()))
+        })
+        .collect()
 }
 
-/// `text` as XML character data, in a plist or a task.
-#[cfg(any(target_os = "macos", windows, test))]
+/// `text` as XML character data, in a plist.
 fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -420,7 +352,6 @@ fn escape(text: &str) -> String {
 }
 
 /// `escape`, undone.
-#[cfg(any(target_os = "macos", windows, test))]
 fn unescape(text: &str) -> String {
     text.replace("&lt;", "<")
         .replace("&gt;", ">")
@@ -429,7 +360,6 @@ fn unescape(text: &str) -> String {
 
 /// Runs `command`, the service manager's own tool; what it wrote to
 /// stderr is the error.
-#[cfg(any(target_os = "macos", windows))]
 fn run(command: &mut Command) -> Result<(), String> {
     match command.output() {
         Ok(o) if o.status.success() => Ok(()),
@@ -524,7 +454,7 @@ async fn wait_for_listen(socket: &Path) -> anyhow::Result<()> {
         match protocol::status(socket).map(|daemon| daemon.listen) {
             Some(part) if part.state == PartState::On => {
                 let (config, _) = listen::config::Config::load(&common::paths::config_file());
-                out!("{}", listen::keys::ready(config.key, listen::keys::OWN));
+                out!("{}", listen::keys::ready(config.key));
                 return Ok(());
             }
             Some(part) if part.state == PartState::Failed => {
@@ -598,6 +528,7 @@ mod tests {
     fn only_what_moves_woofer_s_files_or_port_is_passed_on() {
         let shell = env(&[
             ("XDG_CONFIG_HOME", "/x"),
+            ("XDG_CACHE_HOME", "/x/cache"),
             ("WOOFER_PORT", ""),
             ("PATH", "/bin"),
         ]);
@@ -608,8 +539,6 @@ mod tests {
     fn what_is_passed_on_keeps_one_order_whatever_the_shell_s() {
         let shell = env(&[
             ("WOOFER_PORT", "9000"),
-            ("XDG_RUNTIME_DIR", "/run/user/1"),
-            ("XDG_CACHE_HOME", "/x/cache"),
             ("XDG_DATA_HOME", "/x/data"),
             ("XDG_CONFIG_HOME", "/x/config"),
         ]);
@@ -618,8 +547,6 @@ mod tests {
             [
                 ("XDG_CONFIG_HOME", "/x/config".to_string()),
                 ("XDG_DATA_HOME", "/x/data".to_string()),
-                ("XDG_CACHE_HOME", "/x/cache".to_string()),
-                ("XDG_RUNTIME_DIR", "/run/user/1".to_string()),
                 ("WOOFER_PORT", "9000".to_string()),
             ]
         );
@@ -674,7 +601,7 @@ mod tests {
 
     #[test]
     fn start_registers_woofer_when_nothing_answers() {
-        assert_eq!(start_plan(None, &Probe::Free, true), Start::Register);
+        assert_eq!(start_plan(None, &Probe::Free), Start::Register);
     }
 
     #[test]
@@ -682,7 +609,7 @@ mod tests {
         let on = answering(say(PartState::On, None));
         let health = serde_json::json!({ "name": "woofer", "pid": 4242, "state": "idle" });
         assert_eq!(
-            start_plan(Some(&on), &Probe::Running(health), true),
+            start_plan(Some(&on), &Probe::Running(health)),
             Start::Running(4242)
         );
     }
@@ -693,28 +620,8 @@ mod tests {
     fn start_starts_woofer_again_when_its_say_failed() {
         let failed = answering(say(PartState::Failed, Some("the model would not load")));
         assert_eq!(
-            start_plan(Some(&failed), &Probe::Free, true),
+            start_plan(Some(&failed), &Probe::Free),
             Start::Restart("the model would not load".into())
-        );
-    }
-
-    /// On Linux the session runs woofer, not a service manager: `woofer
-    /// start` could stop it, but never run it again.
-    #[test]
-    fn start_without_a_service_manager_says_to_run_woofer_again() {
-        let failed = answering(say(PartState::Failed, Some("the model would not load")));
-        assert_eq!(
-            start_plan(Some(&failed), &Probe::Free, false),
-            Start::Refused(
-                "speech failed: the model would not load; start `woofer run` again from your session"
-                    .into()
-            )
-        );
-        let on = answering(say(PartState::On, None));
-        let health = serde_json::json!({ "name": "woofer", "pid": 4242, "state": "idle" });
-        assert_eq!(
-            start_plan(Some(&on), &Probe::Running(health), false),
-            Start::Running(4242)
         );
     }
 
@@ -723,7 +630,7 @@ mod tests {
         let starting = answering(say(PartState::Starting, Some("loading the models")));
         let health = serde_json::json!({ "name": "woofer", "pid": 4242, "state": "starting" });
         assert_eq!(
-            start_plan(Some(&starting), &Probe::Running(health), true),
+            start_plan(Some(&starting), &Probe::Running(health)),
             Start::Wait
         );
     }
@@ -737,7 +644,7 @@ mod tests {
         let failed = answering(say(PartState::Failed, Some(&held)));
         for daemon in [None, Some(&failed)] {
             assert_eq!(
-                start_plan(daemon, &Probe::Foreign, true),
+                start_plan(daemon, &Probe::Foreign),
                 Start::Refused(held.clone())
             );
         }
@@ -747,7 +654,7 @@ mod tests {
             let health = serde_json::json!({ "name": "woofer", "pid": 7, "state": state });
             for daemon in [None, Some(&failed)] {
                 assert_eq!(
-                    start_plan(daemon, &Probe::Running(health.clone()), true),
+                    start_plan(daemon, &Probe::Running(health.clone())),
                     Start::Refused(outside.clone()),
                     "{state}"
                 );

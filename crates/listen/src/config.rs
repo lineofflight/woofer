@@ -3,7 +3,6 @@
 //! and its default used, and a file that is not valid TOML is logged and
 //! ignored.
 
-use common::Os;
 use serde::Deserialize;
 use std::path::Path;
 
@@ -49,49 +48,10 @@ impl Key {
     }
 }
 
-/// What listen hears, and off the Mac which model hears it: English,
-/// through Parakeet Unified, which was made to stream; or any of the 25
-/// languages Parakeet TDT v3 tells apart itself, which hears English a
-/// little worse and later. On a Mac Parakeet Ultra hears both, so there
-/// it is no setting (`offered`): the file's is read, and picks nothing.
-/// Neither v3 nor Ultra can be told a language, so there is no list.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Language {
-    English,
-    Any,
-}
-
-impl Language {
-    pub const ALL: [Language; 2] = [Language::English, Language::Any];
-
-    /// Whether the language is a setting on `os`: where it picks the
-    /// model, everywhere but a Mac, whose one model hears every language.
-    pub fn offered(os: Os) -> bool {
-        os != Os::Mac
-    }
-
-    /// The name people say, for menus.
-    pub fn label(self) -> &'static str {
-        match self {
-            Language::English => "English",
-            Language::Any => "Any language",
-        }
-    }
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Language::English => "english",
-            Language::Any => "any",
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
     pub key: Key,
-    pub language: Language,
     /// A sound when dictation starts and stops.
     pub sounds: bool,
     /// The Mac's other sound while you dictate.
@@ -127,7 +87,6 @@ impl Default for Config {
     fn default() -> Self {
         Config {
             key: Key::RightCommand,
-            language: Language::English,
             sounds: true,
             background: Background::default(),
             history: true,
@@ -188,7 +147,6 @@ impl Config {
             match Config::deserialize(one) {
                 Ok(parsed) => match name.as_str() {
                     "key" => config.key = parsed.key,
-                    "language" => config.language = parsed.language,
                     "sounds" => config.sounds = parsed.sounds,
                     "history" => config.history = parsed.history,
                     "learn_vocabulary" => config.learn_vocabulary = parsed.learn_vocabulary,
@@ -380,48 +338,11 @@ mod tests {
         assert!(warnings[0].contains("voice"), "{warnings:?}");
     }
 
-    #[test]
-    fn listen_hears_english_unless_told_any_language() {
-        assert_eq!(Config::default().language, Language::English);
-        let (config, warnings) = Config::parse("[dictation]\nlanguage = \"any\"\n");
-        assert!(warnings.is_empty(), "{warnings:?}");
-        assert_eq!(config.language, Language::Any);
-        let (config, warnings) = Config::parse("[dictation]\nlanguage = \"french\"\n");
-        assert_eq!(config.language, Language::English);
-        assert_eq!(warnings.len(), 1, "{warnings:?}");
-        assert!(warnings[0].contains("language"), "{warnings:?}");
-    }
-
-    /// A Mac's one model hears every language, so there is none to pick
-    /// there; the file's is still read, with no warning, as it was
-    /// written when there was, or on another system.
-    #[test]
-    fn the_language_is_a_setting_everywhere_but_a_mac() {
-        assert!(!Language::offered(Os::Mac));
-        assert!(Language::offered(Os::Linux));
-        assert!(Language::offered(Os::Windows));
-        for language in Language::ALL {
-            let text = format!("[dictation]\nlanguage = \"{}\"\n", language.name());
-            let (config, warnings) = Config::parse(&text);
-            assert!(warnings.is_empty(), "{warnings:?}");
-            assert_eq!(config.language, language);
-        }
-    }
-
-    #[test]
-    fn a_language_is_named_as_written_and_as_said() {
-        for language in Language::ALL {
-            let text = format!("[dictation]\nlanguage = \"{}\"\n", language.name());
-            assert_eq!(Config::parse(&text).0.language, language);
-        }
-        assert_eq!(Language::English.label(), "English");
-        assert_eq!(Language::Any.label(), "Any language");
-    }
-
     /// A key of the old `[listen]` table, or one it no longer had, is
     /// unknown in `[dictation]`, as any other is: `fix` among them, as a
-    /// Mac now hears every dictation again, and `builtin_vocabulary`, as
-    /// the built-in names are always known.
+    /// Mac now hears every dictation again, `builtin_vocabulary`, as the
+    /// built-in names are always known, and `language`, as the one model
+    /// hears every language.
     #[test]
     fn an_old_key_is_unknown() {
         for text in [
@@ -432,6 +353,8 @@ mod tests {
             "[dictation]\nfix = true\n",
             "[dictation]\nbuiltin_vocabulary = false\n",
             "[dictation]\nbuiltin_vocabulary = true\n",
+            "[dictation]\nlanguage = \"english\"\n",
+            "[dictation]\nlanguage = \"any\"\n",
         ] {
             let (config, warnings) = Config::parse(text);
             assert_eq!(config, Config::default(), "{text}");
@@ -468,7 +391,7 @@ mod tests {
             warnings,
             [
                 "ignoring `dictation.background`: expected a table, found integer",
-                "ignoring `dictation.x`: unknown field `x`, expected one of `key`, `language`, `sounds`, `background`, `history`, `learn_vocabulary`, `apps`",
+                "ignoring `dictation.x`: unknown field `x`, expected one of `key`, `sounds`, `background`, `history`, `learn_vocabulary`, `apps`",
             ]
         );
         let (config, warnings) =
@@ -518,7 +441,7 @@ mod tests {
 
     #[test]
     fn an_unknown_key_in_dictation_s_table_is_a_warning() {
-        let (_, warnings) = Config::parse("[dictation]\nengine = \"onnx\"\n");
+        let (_, warnings) = Config::parse("[dictation]\nengine = \"other\"\n");
         assert_eq!(warnings.len(), 1, "{warnings:?}");
     }
 }

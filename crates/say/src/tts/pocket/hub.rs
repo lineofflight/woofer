@@ -110,12 +110,8 @@ fn quoted(value: &str) -> String {
     format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
-/// curl: on Windows the system's own, as every program say runs there.
+/// curl, as the PATH finds it.
 fn curl() -> PathBuf {
-    #[cfg(windows)]
-    if let Some(curl) = crate::windows::system("curl.exe") {
-        return curl;
-    }
     PathBuf::from("curl")
 }
 

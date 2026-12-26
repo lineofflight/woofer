@@ -92,8 +92,7 @@ pub struct Options {
     pub forced: Option<Forced>,
     /// Checks listen's grants, and asks for one when told to.
     pub granter: Box<dyn Granter>,
-    /// Started by a service manager, launchd or Windows' supervisor,
-    /// which starts it again after an exit that is not clean: as
+    /// Started by a service manager, launchd, which starts it again after an exit that is not clean: as
     /// `--log-files` says.
     pub managed: bool,
     /// What `woofer clone` records with: the microphone, or the file a
@@ -188,8 +187,8 @@ struct Recorder {
     thread: std::thread::JoinHandle<()>,
 }
 
-/// The daemon, until a `stop`, a `/shutdown` to say, Ctrl+C or, on unix,
-/// SIGTERM, which turn listen off, then say. say runs from the start, and
+/// The daemon, until a `stop`, a `/shutdown` to say, Ctrl+C or SIGTERM,
+/// which turn listen off, then say. say runs from the start, and
 /// listen too when it is saved on; a part that fails is kept as failed,
 /// and the daemon runs on. With a part forced, that part alone runs, and
 /// the run lasts as long as it does (`forced_outcome`). A grant given
@@ -204,7 +203,6 @@ pub async fn run(options: Options) -> anyhow::Result<()> {
     })?;
     info!("woofer running, pid {}", std::process::id());
     say::models::prune(&common::paths::cache_dir());
-    #[cfg(unix)]
     let managed = options.managed;
     let restarted = std::env::var_os(RESTARTED).is_some();
     let mut daemon = Daemon::new(options, messages, restarted);
@@ -214,7 +212,6 @@ pub async fn run(options: Options) -> anyhow::Result<()> {
     daemon.record_off().await;
     daemon.listen_off().await;
     daemon.say_off().await;
-    #[cfg(unix)]
     if daemon.restarting {
         restart(restart_for(managed));
     }
@@ -262,7 +259,6 @@ pub(crate) fn plan_listen(
 }
 
 /// How woofer starts again for a grant.
-#[cfg(any(unix, test))]
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Restart {
     /// Exits, not cleanly, for the service manager to start a new
@@ -274,7 +270,6 @@ pub(crate) enum Restart {
 
 /// How woofer starts again: by exiting, when a service manager will start
 /// a new process, the one sure to see the grant; by itself otherwise.
-#[cfg(any(unix, test))]
 pub(crate) fn restart_for(managed: bool) -> Restart {
     if managed {
         Restart::Exit
@@ -283,12 +278,8 @@ pub(crate) fn restart_for(managed: bool) -> Restart {
     }
 }
 
-/// The reply to `grant`: macOS asked, on a Mac; nothing to grant
-/// elsewhere.
+/// The reply to `grant`: macOS asked.
 fn grant(granter: &dyn Granter, grant: Grant) -> String {
-    if !cfg!(target_os = "macos") {
-        return error("nothing to grant on this system");
-    }
     match grant {
         Grant::Microphone => granter.ask_microphone(),
         Grant::Accessibility => granter.ask_accessibility(),
@@ -311,8 +302,8 @@ pub(crate) fn forced_outcome(part: &PartStatus) -> Option<anyhow::Result<()>> {
 }
 
 /// Why `record` is refused, if it is: a dictation is `dictating`, or the
-/// Microphone this run `needs`, on a Mac unless it hears a file, is not
-/// in the `grants`.
+/// Microphone this run `needs`, unless it hears a file, is not in the
+/// `grants`.
 pub(crate) fn refuse_record(dictating: bool, grants: Grants, needs: Needs) -> Option<String> {
     if dictating {
         return Some(error("a dictation is already running"));
@@ -866,7 +857,7 @@ impl Daemon {
         let generation = self.generation;
         let config = self.listen_config.clone();
         let models = common::paths::cache_dir();
-        let present = listen::models::present(&models, &config);
+        let present = listen::models::present(&models);
         let doing = Arc::new(Mutex::new(if present { LOADING } else { FETCHING }));
         let (loading, said) = (config.clone(), doing.clone());
         let (options, hush) = (self.options.clone(), hush_for(self.hush.clone()));
@@ -1164,7 +1155,7 @@ impl Daemon {
             pid: std::process::id(),
             say: self.say_status(),
             listen: self.listen_status(),
-            grants: cfg!(target_os = "macos").then(|| self.grants()),
+            grants: Some(self.grants()),
         }
     }
 
@@ -1235,7 +1226,7 @@ fn load(
     feeds: Feeds,
     doing: &Mutex<&'static str>,
 ) -> anyhow::Result<Listen> {
-    fetched(models, &config)?;
+    fetched(models)?;
     *doing.lock().unwrap_or_else(PoisonError::into_inner) = LOADING;
     let files = listen::session::Files {
         vocabulary: common::paths::vocabulary_file(),
@@ -1247,20 +1238,19 @@ fn load(
     )
 }
 
-/// What `config` hears with, fetched if it is missing, by one load at a
-/// time: a second waits for the first, then finds it there.
-fn fetched(models: &Path, config: &listen::config::Config) -> anyhow::Result<()> {
+/// listen's model, fetched if it is missing, by one load at a time: a
+/// second waits for the first, then finds it there.
+fn fetched(models: &Path) -> anyhow::Result<()> {
     let _fetching = FETCH.lock().unwrap_or_else(PoisonError::into_inner);
-    listen::models::ensure(models, config)
+    listen::models::ensure(models)
 }
 
 /// Starts woofer again, `how` `restart_for` says, say and listen being
 /// off: a grant is sure to be seen only by a process started after it. An
 /// exit, not clean, has launchd start a new process; else this program
 /// runs again in this process, as it was started, and if that fails,
-/// exits. Nothing logged is lost to either: off Windows the log has no
-/// queue to flush.
-#[cfg(unix)]
+/// exits. Nothing logged is lost to either: the log has no queue to
+/// flush.
 fn restart(how: Restart) -> ! {
     use std::os::unix::process::CommandExt;
     if how == Restart::Exec {
@@ -1274,7 +1264,6 @@ fn restart(how: Restart) -> ! {
 }
 
 /// This program as it was started, marked `RESTARTED`.
-#[cfg(unix)]
 fn again() -> std::io::Result<std::process::Command> {
     let mut command = std::process::Command::new(std::env::current_exe()?);
     command
@@ -1290,7 +1279,7 @@ async fn off(listen: Listen) {
     }
 }
 
-/// Ctrl+C or, on unix, SIGTERM, as launchd stops a job.
+/// Ctrl+C or SIGTERM, as launchd stops a job.
 async fn stopped() {
     tokio::select! {
         () = ctrl_c() => {}
@@ -1307,7 +1296,6 @@ async fn ctrl_c() {
     }
 }
 
-#[cfg(unix)]
 async fn terminated() {
     use tokio::signal::unix::{SignalKind, signal};
     match signal(SignalKind::terminate()) {
@@ -1319,12 +1307,6 @@ async fn terminated() {
             std::future::pending::<()>().await;
         }
     }
-}
-
-/// No SIGTERM here: Task Scheduler ends the process.
-#[cfg(not(unix))]
-async fn terminated() {
-    std::future::pending::<()>().await;
 }
 
 #[cfg(test)]
@@ -1644,9 +1626,8 @@ mod tests {
         }
     }
 
-    /// On a Mac woofer records only with the Microphone granted; elsewhere
-    /// there is nothing to grant, as there is nothing for a file heard
-    /// instead.
+    /// woofer records only with the Microphone granted; there is nothing
+    /// to grant for a file heard instead.
     #[test]
     fn record_without_the_microphone_grant_points_at_woofer_listen_on() {
         let refused = "error: woofer has no Microphone grant; `woofer dictation on` asks for it";
@@ -1664,13 +1645,11 @@ mod tests {
         );
         assert_eq!(refuse_record(false, unheard, needs(false)), None);
         assert_eq!(refuse_record(false, Grants::BOTH, needs(true)), None);
-        if cfg!(target_os = "macos") {
-            let tone = Tone::default();
-            let mut d = daemon(ListenPart::Off, unheard, true);
-            d.capturer = Arc::new(tone.clone());
-            assert_eq!(d.record(&Nowhere), refused);
-            assert!(tone.rates().is_empty(), "nothing recorded");
-        }
+        let tone = Tone::default();
+        let mut d = daemon(ListenPart::Off, unheard, true);
+        d.capturer = Arc::new(tone.clone());
+        assert_eq!(d.record(&Nowhere), refused);
+        assert!(tone.rates().is_empty(), "nothing recorded");
     }
 
     /// One recording at a time: a second would turn the speakers down
@@ -1715,10 +1694,8 @@ mod tests {
     }
 
     /// A fake the test keeps hold of, to change under the daemon.
-    #[cfg(target_os = "macos")]
     struct Shared(Arc<Fake>);
 
-    #[cfg(target_os = "macos")]
     impl Granter for Shared {
         fn check(&self) -> Grants {
             self.0.check()
@@ -1739,7 +1716,6 @@ mod tests {
 
     /// A daemon with listen off, Accessibility as given at its start, and
     /// the fake it checks `grants` with, for the test to change.
-    #[cfg(target_os = "macos")]
     fn granted(grants: Grants, trusted_at_start: bool) -> (Daemon, Arc<Fake>) {
         let fake = Arc::new(Fake::new(grants));
         let mut d = daemon(ListenPart::Off, grants, trusted_at_start);
@@ -1749,7 +1725,6 @@ mod tests {
 
     /// A line another thread logs first, as a test beside this one may,
     /// is still captured.
-    #[cfg(target_os = "macos")]
     #[test]
     fn a_line_first_logged_by_another_thread_is_captured() {
         let log = logged(|| {
@@ -1761,7 +1736,6 @@ mod tests {
     }
 
     /// What `f` logged, a message a line.
-    #[cfg(target_os = "macos")]
     fn logged(f: impl FnOnce()) -> Vec<String> {
         #[derive(Clone, Default)]
         struct Captured(Arc<Mutex<Vec<u8>>>);
@@ -1895,7 +1869,6 @@ mod tests {
 
     /// The answer that has woofer start again says so, not that listen
     /// still waits for the grant it now has.
-    #[cfg(target_os = "macos")]
     #[test]
     fn accessibility_granted_since_woofer_started_has_listen_start_again() {
         let mut d = daemon(
@@ -1918,7 +1891,6 @@ mod tests {
     /// granted since shows only in a fresh process, asked while listen
     /// waits for it: once there, woofer starts again, once, and says it
     /// has the grant.
-    #[cfg(target_os = "macos")]
     #[test]
     fn accessibility_granted_while_woofer_runs_is_seen_and_has_it_start_again_once() {
         let (mut d, fake) = granted(
@@ -1957,7 +1929,6 @@ mod tests {
     /// A fresh process that cannot answer leaves listen waiting, and is
     /// logged once however often it is asked; one that answers later
     /// still counts.
-    #[cfg(target_os = "macos")]
     #[test]
     fn a_fresh_check_that_fails_is_logged_once_and_listen_waits_on() {
         let (mut d, fake) = granted(
@@ -1994,7 +1965,6 @@ mod tests {
 
     /// The Microphone granted while woofer runs, as from the menu bar, is
     /// seen in a fresh process too, and has woofer start again, once.
-    #[cfg(target_os = "macos")]
     #[test]
     fn the_microphone_granted_while_woofer_runs_is_seen_and_has_it_start_again_once() {
         let (mut d, fake) = granted(
@@ -2030,7 +2000,6 @@ mod tests {
 
     /// Whichever grant a fresh process finds first shows as granted while
     /// listen waits on for the other, which then has woofer start again.
-    #[cfg(target_os = "macos")]
     #[test]
     fn a_grant_seen_anew_shows_while_the_other_is_awaited() {
         let neither = Grants {
@@ -2081,7 +2050,6 @@ mod tests {
 
     /// Refused in the dialog the menu bar showed, the Microphone shows as
     /// denied, not as yet to be asked for.
-    #[cfg(target_os = "macos")]
     #[test]
     fn a_microphone_denied_since_woofer_started_shows_as_denied() {
         let (mut d, fake) = granted(
@@ -2104,7 +2072,6 @@ mod tests {
 
     /// A recording is made by this process, which a grant it cannot see
     /// yet does not help.
-    #[cfg(target_os = "macos")]
     #[test]
     fn record_is_refused_while_only_a_fresh_process_sees_the_microphone() {
         let neither = Grants {
@@ -2125,7 +2092,6 @@ mod tests {
     /// as missing while a fresh process finds it granted, waits rather than
     /// start again a second time, and says so once: woofer starts again
     /// once, never in a loop.
-    #[cfg(target_os = "macos")]
     #[test]
     fn woofer_started_again_that_still_cannot_see_a_grant_waits_and_says_so_once() {
         for (own, missing) in [
@@ -2177,8 +2143,7 @@ mod tests {
         }
     }
 
-    /// launchd's job, or the one Windows' supervisor runs, both told
-    /// `--log-files`, exits for a new process, which tonight's grant
+    /// launchd's job, told `--log-files`, exits for a new process, which tonight's grant
     /// showed in; a run in a terminal, which nothing would start again,
     /// runs itself again in place.
     #[test]
@@ -2188,7 +2153,6 @@ mod tests {
     }
 
     /// The run in place carries the mark that keeps it from a second.
-    #[cfg(unix)]
     #[test]
     fn woofer_run_again_in_place_is_marked_as_restarted() {
         let again = again().unwrap();
@@ -2199,22 +2163,21 @@ mod tests {
         assert!(marked, "{:?}", again.get_envs().collect::<Vec<_>>());
     }
 
-    /// A listen that failed, as when the other language's model could
-    /// not be fetched, starts again once its settings change, as one that
-    /// is on does: switching back to a model that is there brings it back.
+    /// A listen that failed, as when its model could not be fetched,
+    /// starts again once its settings change, as one that is on does.
     #[test]
     fn a_failed_listen_starts_again_once_its_settings_change() {
-        let english = listen::config::Config::default();
+        let saved = listen::config::Config::default();
         let failed = ListenPart::Failed {
             why: "could not fetch the model".into(),
-            config: english.clone(),
+            config: saved.clone(),
         };
         let mut daemon = daemon(failed, Grants::BOTH, true);
         assert!(!daemon.reload_wanted(), "nothing changed");
-        daemon.listen_config.language = listen::config::Language::Any;
+        daemon.listen_config.sounds = !saved.sounds;
         assert!(daemon.reload_wanted());
         let mut off = self::daemon(ListenPart::Off, Grants::BOTH, true);
-        off.listen_config.language = listen::config::Language::Any;
+        off.listen_config.sounds = !saved.sounds;
         assert!(!off.reload_wanted(), "off stays off");
     }
 
@@ -2318,14 +2281,8 @@ mod tests {
             grant(&fake, Grant::Microphone),
             grant(&fake, Grant::Accessibility),
         ];
-        if cfg!(target_os = "macos") {
-            assert_eq!(replies, ["ok", "ok"]);
-            assert_eq!(fake.asked(), ["microphone", "accessibility"]);
-        } else {
-            let none = "error: nothing to grant on this system";
-            assert_eq!(replies, [none, none]);
-            assert!(fake.asked().is_empty());
-        }
+        assert_eq!(replies, ["ok", "ok"]);
+        assert_eq!(fake.asked(), ["microphone", "accessibility"]);
     }
 
     /// A developer run lasts as long as its part: it ends with the part's
@@ -2354,19 +2311,15 @@ mod tests {
     #[test]
     fn a_second_fetch_waits_for_the_first() {
         let models = tempfile::tempdir().unwrap();
-        let english = listen::config::Config::default();
-        let (dir, marker) = listen::engine::model(english.language);
+        let (dir, marker) = listen::engine::model();
         let whole = models.path().join(dir).join(marker);
         std::fs::create_dir_all(whole.parent().unwrap()).unwrap();
         std::fs::write(&whole, b"whole").unwrap();
-        assert!(
-            listen::models::present(models.path(), &english),
-            "nothing to fetch"
-        );
+        assert!(listen::models::present(models.path()), "nothing to fetch");
 
         let first = FETCH.lock().unwrap();
         let path = models.path().to_path_buf();
-        let second = std::thread::spawn(move || fetched(&path, &english));
+        let second = std::thread::spawn(move || fetched(&path));
         std::thread::sleep(Duration::from_millis(200));
         assert!(!second.is_finished(), "fetched beside the first");
         drop(first);

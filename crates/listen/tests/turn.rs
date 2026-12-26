@@ -8,11 +8,9 @@
 //!
 //! The recordings are a macOS voice's, cut between two words for a pause
 //! mid-thought: harder than a person's pause, whose voice stays up.
-#![cfg(target_os = "macos")]
 
 use common::paths;
 use listen::audio::speech::{FRAME, Floor};
-use listen::config::Language;
 use listen::engine::{self, Recognizer, SAMPLE_RATE, ultra};
 use listen::pauses::Pauses;
 use listen::smart_turn::SmartTurn;
@@ -73,7 +71,7 @@ struct Ears {
 
 fn load() -> Ears {
     let started = Instant::now();
-    // Kept to be heard again as each ends, as on a Mac.
+    // Kept to be heard again as each ends.
     let engine = Pauses::new(Box::new(ultra::load(&paths::cache_dir(), true).unwrap()));
     // `scripts/smart-turn.sh` puts it with the others, or where this says.
     let models = std::env::var_os("SMART_TURN_MODELS").map_or_else(paths::cache_dir, PathBuf::from);
@@ -85,7 +83,7 @@ fn load() -> Ears {
 /// `audio`, heard as a tapped dictation hears it, until it ends itself,
 /// the voice heard too `with_voice`.
 fn hands_free(ears: &mut Ears, audio: &[f32], with_voice: bool) -> Option<Ended> {
-    let step = engine::step(Language::English);
+    let step = engine::step();
     let engine = &mut ears.engine;
     engine.reset();
     engine.preview(true);

@@ -146,7 +146,6 @@ mod tests {
     /// An entry written through a link, or a folder reached through one,
     /// is the directory itself.
     #[test]
-    #[cfg(unix)]
     fn an_entry_and_a_folder_match_by_where_they_really_are() {
         let root = tempfile::tempdir().unwrap();
         let app = dir(&root, "app");

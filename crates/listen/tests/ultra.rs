@@ -1,8 +1,7 @@
-//! Parakeet Ultra through Core ML, the recogniser on a Mac, on the test
+//! Parakeet Ultra through Core ML, the recogniser, on the test
 //! recordings: as it streams, and heard again whole as a dictation ends.
 //! They need the model (`woofer models dictation --fetch`), so they are
 //! ignored: `cargo test --release -p listen --test ultra -- --ignored`.
-#![cfg(target_os = "macos")]
 
 mod wer;
 

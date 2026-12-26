@@ -14,7 +14,7 @@
 //! The same frames say whether the dictation heard speech at all
 //! (`spoken`): a run of it as long as a word's, over the quietest frame
 //! heard, so a word the microphone opens on counts too. On the room alone,
-//! under a second of it, Parakeet Unified often hears a word, "Okay." or
+//! under a second of it, a Parakeet often hears a word, "Okay." or
 //! "Yeah.".
 //!
 //! The release is placed in the audio by count: the samples taken when the

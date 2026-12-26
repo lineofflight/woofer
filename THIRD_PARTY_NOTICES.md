@@ -12,10 +12,9 @@ they're needed.
 
 ## Models
 
- - [Pocket TTS](https://huggingface.co/kyutai/pocket-tts-without-voice-cloning) by Kyutai ([CC BY 4.0]), converted to [Core ML](https://huggingface.co/lineofflight/pocket-tts-coreml) and [ONNX](https://huggingface.co/lineofflight/pocket-tts-onnx)
+ - [Pocket TTS](https://huggingface.co/kyutai/pocket-tts-without-voice-cloning) by Kyutai ([CC BY 4.0]), converted to [Core ML](https://huggingface.co/lineofflight/pocket-tts-coreml)
  - [Pocket TTS with voice cloning](https://huggingface.co/kyutai/pocket-tts) by Kyutai ([CC BY 4.0]), its encoder only
- - [Parakeet Unified 0.6B](https://huggingface.co/nvidia/parakeet-unified-en-0.6b) by NVIDIA ([NVIDIA Open Model License](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/)), in [ONNX](https://huggingface.co/bobNight/parakeet-unified-en-0.6b-onnx)
- - [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) by NVIDIA ([CC BY 4.0]), in [Core ML](https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml) and [ONNX](https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx)
+ - [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) by NVIDIA ([CC BY 4.0]), in [Core ML](https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml)
  - [Parakeet Ultra](https://huggingface.co/moondream/parakeet-ultra) by Moondream ([CC BY 4.0]), a post-trained Parakeet TDT 0.6B v3, in [Core ML](https://huggingface.co/FluidInference/parakeet-ultra-coreml)
 
 ## Voices
@@ -46,17 +45,12 @@ A voice you make with `woofer clone` is your own.
 
  - [FluidAudio](https://github.com/FluidInference/FluidAudio) by FluidInference ([Apache-2.0](licenses/FluidAudio-Apache-2.0.txt)), ported in part to Rust
  - [pocket-tts](https://github.com/kyutai-labs/pocket-tts) by Kyutai ([MIT]), its encoder ported to Rust
- - [pocket-tts-onnx](https://huggingface.co/KevinAHM/pocket-tts-onnx) by KevinAHM ([Apache-2.0])
- - [onnx-asr](https://github.com/istupakov/onnx-asr) by Ilya Stupakov ([MIT])
  - [OpenWhisperer](https://github.com/PerIPan/OpenWhisperer) by PerIPan ([MIT])
  - [Hex](https://github.com/anomalyco/hex) by Christopher Langton ([MIT]), whose speech detector, release tail and pause cut listen's follow
  - [transcribe.cpp](https://github.com/anomalyco/transcribe.cpp) by the transcribe.cpp authors ([MIT]), whose vocabulary rescoring for Parakeet listen's follows
  - [mobius](https://github.com/FluidInference/mobius) by FluidInference ([Apache-2.0]), for the Core ML conversion
- - [pocket-tts-onnx-export](https://github.com/lomotron/pocket-tts-onnx-export) by lomotron ([MIT]), for the ONNX export
  - [Sparkle](https://github.com/sparkle-project/Sparkle) by the Sparkle Project ([MIT, and the licenses of the code it includes](licenses/Sparkle-MIT.txt)), which updates the Mac app
  - [SQLite](https://sqlite.org) ([public domain](https://sqlite.org/copyright.html))
- - [ONNX Runtime](https://github.com/microsoft/onnxruntime) by Microsoft ([MIT]), off the Mac
- - [Oniguruma](https://github.com/kkos/oniguruma) by K.Kosako ([BSD-2-Clause](https://github.com/kkos/oniguruma/blob/master/COPYING)), off the Mac
 
 ## Kyutai's terms of use
 
@@ -75,6 +69,6 @@ Pocket TTS's model card sets these terms beside its license:
 
 ## Rust crates
 
-The app also builds in about 270 Rust crates, each under a permissive
+The app also builds in about 280 Rust crates, each under a permissive
 license `about.toml` accepts. Each release lists them here, with their
 license texts, by running `scripts/notices.sh`.

@@ -270,13 +270,11 @@ fn read(text: &str) -> (String, Vec<String>) {
 }
 
 /// The menu bar's flag that has it learn from the docs named after it.
-#[cfg(any(target_os = "macos", test))]
 const FLAG: &str = "--extract-vocab";
 
 /// The terms `app`, the menu bar, learns from `docs`, a line each, if
 /// `trusted` and it ends well by `deadline`; else `None`, and it is
 /// killed.
-#[cfg(any(target_os = "macos", test))]
 pub fn ask(
     app: &Path,
     docs: &[PathBuf],
@@ -300,32 +298,27 @@ pub fn ask(
     Some(terms.map(String::from).collect())
 }
 
-/// What learns on this system: on a Mac, the menu bar beside woofer,
-/// where there is one, into woofer's cache; nothing elsewhere.
+/// What learns: the menu bar beside woofer, where there is one, into
+/// woofer's cache.
 pub fn system() -> Option<Learner> {
-    #[cfg(target_os = "macos")]
-    {
-        /// The most the model may take over a project's docs.
-        const WAIT: std::time::Duration = std::time::Duration::from_secs(120);
-        let app = std::env::current_exe()
-            .ok()?
-            .with_file_name("WooferMenuBar");
-        if !app.is_file() {
-            return None;
-        }
-        let dir = common::paths::cache_dir().join("project-vocab");
-        let extract: Extract = Arc::new(move |docs: &[PathBuf]| {
-            ask(
-                &app,
-                docs,
-                &crate::focus::signed::ours,
-                Instant::now() + WAIT,
-            )
-        });
-        Some(Learner::new(dir, extract))
+    /// The most the model may take over a project's docs.
+    const WAIT: std::time::Duration = std::time::Duration::from_secs(120);
+    let app = std::env::current_exe()
+        .ok()?
+        .with_file_name("WooferMenuBar");
+    if !app.is_file() {
+        return None;
     }
-    #[cfg(not(target_os = "macos"))]
-    None
+    let dir = common::paths::cache_dir().join("project-vocab");
+    let extract: Extract = Arc::new(move |docs: &[PathBuf]| {
+        ask(
+            &app,
+            docs,
+            &crate::focus::signed::ours,
+            Instant::now() + WAIT,
+        )
+    });
+    Some(Learner::new(dir, extract))
 }
 
 #[cfg(test)]
@@ -382,7 +375,6 @@ mod tests {
         fs::remove_file(app.join("README.md")).unwrap();
         assert_eq!(docs(&app), [app.join("AGENTS.md")]);
         // A README.md that is the other through a link is read once.
-        #[cfg(unix)]
         {
             std::os::unix::fs::symlink(app.join("AGENTS.md"), app.join("README.md")).unwrap();
             assert_eq!(docs(&app), [app.join("AGENTS.md")]);
@@ -436,7 +428,7 @@ mod tests {
         for unsaid in ["ab", "a-b", ".dotfiles", "a,b,c", "~tmp", "#ops"] {
             assert_eq!(name(unsaid), None, "{unsaid}");
         }
-        // A colon can't be in a folder's name on Windows: ask `term`.
+        // A colon is not said: ask `term`.
         assert!(!term("x:yz"));
         // A folder in no repository has no name to give: it is anything.
         assert_eq!(super::name(&dir(tmp.path(), "Downloads")), None);
@@ -635,7 +627,6 @@ mod tests {
 
     /// Commands that stand in for the menu bar: each prints `out` and
     /// exits with `code`, or hangs.
-    #[cfg(unix)]
     fn app(dir: &Path, name: &str, script: &str) -> PathBuf {
         use std::os::unix::fs::PermissionsExt;
         let path = dir.join(name);
@@ -645,7 +636,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg(unix)]
     fn the_menu_bar_is_asked_with_the_docs_and_prints_a_term_a_line() {
         let tmp = tempfile::tempdir().unwrap();
         let said = tmp.path().join("said");
@@ -674,7 +664,6 @@ mod tests {
     /// What woofer runs has its grants: a menu bar not signed as woofer
     /// is never run, and one that hangs is killed.
     #[test]
-    #[cfg(unix)]
     fn a_menu_bar_untrusted_or_hung_learns_nothing() {
         let tmp = tempfile::tempdir().unwrap();
         let hung = app(tmp.path(), "hung", "sleep 5");

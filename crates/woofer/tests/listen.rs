@@ -7,7 +7,6 @@
 //! Parakeet folders, read-only; its `WOOFER_PORT` names a port nothing
 //! answers on.
 
-use common::Os;
 use common::paths::Paths;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -16,12 +15,7 @@ use std::time::{Duration, Instant};
 
 /// listen's models, as the real cache names them; whichever are there
 /// are linked into a daemon's home.
-const MODELS: [&str; 4] = [
-    "parakeet-ultra-coreml",
-    "parakeet-unified-en-0.6b-onnx",
-    "parakeet-tdt-0.6b-v3-coreml",
-    "parakeet-tdt-0.6b-v3-onnx",
-];
+const MODELS: [&str; 2] = ["parakeet-ultra-coreml", "parakeet-tdt-0.6b-v3-coreml"];
 
 /// A port nothing listens on: bound and released at once.
 fn free_port() -> u16 {
@@ -43,9 +37,8 @@ impl Daemon {
     fn start(fixture: &str) -> Daemon {
         let port = free_port();
         let home = tempfile::tempdir().unwrap();
-        let paths = Paths::resolve(Os::HERE, |name| {
-            (name == "HOME").then(|| home.path().as_os_str().to_owned())
-        });
+        let paths =
+            Paths::resolve(|name| (name == "HOME").then(|| home.path().as_os_str().to_owned()));
         std::fs::create_dir_all(&paths.config).unwrap();
         std::fs::write(
             paths.config.join("config.toml"),
@@ -146,10 +139,7 @@ impl Drop for Client {
 
 /// `at` as a link to the real cache's `model` directory.
 fn link(model: &Path, at: &Path) {
-    #[cfg(unix)]
     std::os::unix::fs::symlink(model, at).unwrap();
-    #[cfg(windows)]
-    std::os::windows::fs::symlink_dir(model, at).unwrap();
 }
 
 /// `woofer`, with every file under `home` and say on `port`.
@@ -167,10 +157,6 @@ fn woofer(home: &Path, port: u16) -> Command {
     ] {
         command.env_remove(xdg);
     }
-    #[cfg(windows)]
-    command
-        .env("USERPROFILE", home)
-        .env("LOCALAPPDATA", home.join("AppData").join("Local"));
     command
 }
 
@@ -321,10 +307,9 @@ fn a_client_that_goes_away_ends_its_dictation_and_the_key_still_works() {
 #[ignore = "needs the models"]
 fn a_recording_for_a_clone_is_10_s_of_the_file_at_24_khz() {
     let d = Daemon::start("short");
-    let socket = Paths::resolve(Os::HERE, |name| {
-        (name == "HOME").then(|| d.home.path().as_os_str().to_owned())
-    })
-    .socket;
+    let socket =
+        Paths::resolve(|name| (name == "HOME").then(|| d.home.path().as_os_str().to_owned()))
+            .socket;
     let samples = woofer::clone::record(&socket, &mut Vec::new()).unwrap();
     assert_eq!(samples.len(), 240_000);
     let file = listen::engine::read_wav(&fixtures().join("short.wav")).unwrap();

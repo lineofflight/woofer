@@ -2,15 +2,15 @@
 //! files live, say's port, the daemon's socket, how loud what is heard
 //! is and the words a dictation hears, for a panel, resampling, checking
 //! a download, the vocabulary file's format, which directory a project's
-//! entry in the config file names and, on a Mac, the little of
-//! Core ML both speak to, or elsewhere the ONNX Runtime environment.
+//! entry in the config file names and the little of Core ML both speak
+//! to.
 
-#[cfg(target_os = "macos")]
+#[cfg(not(target_os = "macos"))]
+compile_error!("woofer builds on macOS only; the tag archive-cross-platform has Linux and Windows");
+
 pub mod coreml;
 pub mod ipc;
 pub mod level;
-#[cfg(not(target_os = "macos"))]
-pub mod onnx;
 pub mod paths;
 pub mod project;
 pub mod resample;
@@ -18,26 +18,6 @@ pub mod spoken;
 pub mod verify;
 pub mod vocabulary;
 pub mod words;
-
-/// The systems woofer runs on, as a value, so a test can ask for any of
-/// them on any.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Os {
-    Mac,
-    Linux,
-    Windows,
-}
-
-impl Os {
-    /// The system this was built for. Any Unix but a Mac counts as Linux.
-    pub const HERE: Os = if cfg!(target_os = "macos") {
-        Os::Mac
-    } else if cfg!(windows) {
-        Os::Windows
-    } else {
-        Os::Linux
-    };
-}
 
 /// say's port, CALL on a phone keypad.
 pub const DEFAULT_PORT: u16 = 9663;

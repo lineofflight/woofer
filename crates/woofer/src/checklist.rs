@@ -1,4 +1,4 @@
-//! `woofer dictation on` in a terminal, on a Mac: the checklist that walks
+//! `woofer dictation on` in a terminal: the checklist that walks
 //! you through the grants listen waits for, the Microphone first, then
 //! Accessibility, until listen is on. A pure state machine, which
 //! `service` drives once a second with the daemon's status, doing each

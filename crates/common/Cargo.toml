@@ -15,17 +15,7 @@ sha2.workspace = true
 tokio = { version = "1.53", features = ["sync"] }
 tracing.workspace = true
 
-# The one ONNX Runtime environment, which say's Pocket and listen's
-# Parakeet run on everywhere but the Mac.
-[target.'cfg(not(target_os = "macos"))'.dependencies]
-ort.workspace = true
-
-[target.'cfg(windows)'.dependencies]
-windows-sys.workspace = true
-
-# Core ML, which say's Pocket and listen's Parakeet both run through on a
-# Mac.
-[target.'cfg(target_os = "macos")'.dependencies]
+# Core ML, which say's Pocket and listen's Parakeet both run through.
 block2 = "0.6"
 objc2.workspace = true
 objc2-core-ml = "0.3.2"

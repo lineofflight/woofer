@@ -5,27 +5,19 @@
 //! recordings' word error rates and the rate over all their words, the
 //! worst recording, the mean wall time of a step (encoding a window
 //! and decoding it), the longest a word waits for its text, and the CPU
-//! the process spent. It needs the models in the cache, and a Mac.
+//! the process spent. It needs the models in the cache.
 //!
 //! `cargo run --release -p listen --example sweep -- <dir>... [--only
 //! <text>,...] [--heard]`: `--only` keeps the rows whose label holds one of
 //! the texts, `--heard` prints what each recording was heard as to stderr.
 
-#[cfg(target_os = "macos")]
 #[path = "../tests/wer/mod.rs"]
 mod wer;
 
-#[cfg(not(target_os = "macos"))]
-fn main() {
-    eprintln!("the sweep hears through Core ML, so it runs on a Mac");
-}
-
-#[cfg(target_os = "macos")]
 fn main() -> anyhow::Result<()> {
     sweep::run()
 }
 
-#[cfg(target_os = "macos")]
 mod sweep {
     use super::wer::{wer, words};
     use anyhow::{Context, Result};

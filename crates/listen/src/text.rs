@@ -60,7 +60,7 @@ impl TextFilter {
     /// Add text the recogniser has committed to; return what can be typed now.
     pub fn push(&mut self, heard: &str) -> String {
         // A word a pause took goes on if what follows has no space before
-        // it: the rest of it, or its punctuation, as Unified gives a
+        // it: the rest of it, or its punctuation, as a recogniser may give a
         // sentence's full stop only once speech goes on.
         if !heard.is_empty()
             && let Some(tail) = self.tail.take()

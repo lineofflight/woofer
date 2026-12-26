@@ -3,11 +3,6 @@
 //! TTS to speak on this machine, in the agent's own voice. It was PSST, cut
 //! down to speech; the `woofer` binary runs it as `woofer run speech` and
 //! drives it over HTTP.
-//!
-//! Code for one OS keeps to one rule, so that every OS tests it: tables
-//! and decisions compile under `cfg(any(windows, test))`, and only the
-//! shell that calls the OS is `cfg(windows)`. `agents/os/win.rs` is
-//! declared so, as `proc_net` in `agents/os.rs` is for Linux.
 pub mod agents;
 pub mod audio;
 pub mod clone;
@@ -26,8 +21,6 @@ pub mod store;
 pub mod tts;
 pub mod vocabulary;
 pub mod voices;
-#[cfg(windows)]
-pub mod windows;
 
 /// Call before capturing what a test logs. While the capturing subscriber
 /// is the only one, `tracing` asks whichever thread first reaches a line

@@ -121,10 +121,8 @@ fn hertz(mel: f64) -> f64 {
     }
 }
 
-#[cfg(target_os = "macos")]
 pub use model::SmartTurn;
 
-#[cfg(target_os = "macos")]
 mod model {
     use super::{FRAMES, MELS, features};
     use anyhow::Result;

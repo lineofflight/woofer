@@ -18,8 +18,6 @@ use std::time::Duration;
 /// Pocket's pins, beside the download that fetches them.
 pub use crate::tts::pocket::packs::{
     LINEOFFLIGHT_DIR as POCKET_LINEOFFLIGHT_DIR,
-    LINEOFFLIGHT_ONNX_DIR as POCKET_LINEOFFLIGHT_ONNX_DIR,
-    LINEOFFLIGHT_ONNX_REVISION as POCKET_LINEOFFLIGHT_ONNX_REVISION,
     LINEOFFLIGHT_REVISION as POCKET_LINEOFFLIGHT_REVISION, pack, present, required, voice_file,
 };
 
@@ -65,9 +63,8 @@ pub fn path(file: &ModelFile) -> anyhow::Result<PathBuf> {
 }
 
 /// What an older woofer cached, relative to the cache directory, that
-/// nothing fetches or reads now on this system, under any setting, tests
-/// included: only such a path goes here, as `prune` removes it, and one
-/// retired on one system alone goes behind its `cfg`.
+/// nothing fetches or reads now, under any setting, tests included: only
+/// such a path goes here, as `prune` removes it.
 const RETIRED: &[&str] = &[
     // Kokoro, which spoke until October 2026: its ONNX model, its Core ML
     // chain, and the dictionary its Japanese was read with.
@@ -83,9 +80,8 @@ const RETIRED: &[&str] = &[
     "pocket-tts-onnx",
     // The voices cloned from Kokoro's, offered until November 2026.
     "pocket-tts-kokoro-voices-lineofflight",
-    // Parakeet Unified's Core ML export, which heard English on a Mac
-    // until Ultra heard every language there; its ONNX one still hears
-    // it elsewhere.
+    // Parakeet Unified's Core ML export, which heard English until Ultra
+    // heard every language.
     "parakeet-unified-en-0.6b-coreml",
 ];
 
@@ -100,8 +96,7 @@ const KOKORO_VOICES: [&str; 34] = [
 ];
 
 /// The voices cloned from Kokoro's, whose states lineofflight's packs
-/// held, in both its directories, before they had a repository of their
-/// own.
+/// held before they had a repository of their own.
 const KOKORO_CLONES: [&str; 8] = [
     "emma", "heart", "bella", "nicole", "siwis", "alex", "dora", "sara",
 ];
@@ -125,9 +120,6 @@ fn retired() -> Vec<String> {
         for voice in KOKORO_CLONES {
             paths.push(format!(
                 "pocket-tts-coreml-lineofflight/v2.1/{pack}/constants_bin/{voice}.safetensors"
-            ));
-            paths.push(format!(
-                "pocket-tts-onnx-lineofflight/voices/{pack}/{voice}.safetensors"
             ));
         }
     }
@@ -223,25 +215,13 @@ pub async fn ensure(
 }
 
 /// Downloads `model` into `dir` unless a copy that passes verification is
-/// already there. An exclusive lock on the `.part` file, or on Windows on
-/// a file beside it (see `lock_file`), makes this safe against a second
-/// downloader of the same model running at once (`woofer models` racing
+/// already there. An exclusive lock on the `.part` file makes this safe
+/// against a second downloader of the same model running at once (`woofer models` racing
 /// the daemon's own first download): the second waits for the first to
 /// finish, then finds the finished, verified file instead of also
 /// downloading it. A download that was cut off is resumed from its
 /// `.part` file, and the whole file verified as ever.
 async fn ensure_file(
-    client: &reqwest::Client,
-    dir: &Path,
-    model: &ModelFile,
-    progress: &mut (dyn FnMut(&str, u64, Option<u64>) + Send),
-) -> anyhow::Result<()> {
-    ensure_on(cfg!(windows), client, dir, model, progress).await
-}
-
-/// As `ensure_file`, locking as Windows does when `windows`.
-async fn ensure_on(
-    windows: bool,
     client: &reqwest::Client,
     dir: &Path,
     model: &ModelFile,
@@ -258,7 +238,7 @@ async fn ensure_on(
     let partial = target.with_extension("part");
     // Held for the rest of this call; dropping it (including on an
     // early return) releases the lock.
-    let _lock = lock_part(&lock_file(&partial, windows))?;
+    let _lock = lock_part(&partial)?;
     // The other downloader may have finished, and renamed the part
     // file away, while this one waited for the lock.
     if common::verify::verify(&target, model.sha256, model.min_bytes).is_ok() {
@@ -289,23 +269,10 @@ async fn ensure_on(
     Ok(())
 }
 
-/// The file a download into `partial` locks: the part file itself, or on
-/// Windows a `.lock` file beside it, never renamed or removed. A lock
-/// there keeps every other handle from the file's bytes, the one
-/// `download` writes them through included.
-fn lock_file(partial: &Path, windows: bool) -> PathBuf {
-    if windows {
-        partial.with_extension("lock")
-    } else {
-        partial.to_path_buf()
-    }
-}
-
 /// Exclusively, and blockingly, locks `path`'s file, creating it empty
 /// first if it does not exist, so at most one download of it, or of what
 /// it stands for, runs at a time. Released when the returned handle is
 /// dropped.
-#[cfg(unix)]
 fn lock_part(path: &Path) -> anyhow::Result<std::fs::File> {
     use std::os::unix::io::AsRawFd;
     let file = std::fs::OpenOptions::new()
@@ -323,23 +290,6 @@ fn lock_part(path: &Path) -> anyhow::Result<std::fs::File> {
             path.display(),
             std::io::Error::last_os_error()
         );
-    }
-    Ok(file)
-}
-
-/// As above, with the lock std takes where there is no `flock`. On
-/// Windows it is mandatory, so `path` is never a file anything reads or
-/// writes: see `lock_file`.
-#[cfg(not(unix))]
-fn lock_part(path: &Path) -> anyhow::Result<std::fs::File> {
-    let file = std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(path)
-        .with_context(|| format!("open {}", path.display()))?;
-    if let Err(e) = file.lock() {
-        bail!("lock {}: {e}", path.display());
     }
     Ok(file)
 }
@@ -485,22 +435,12 @@ mod tests {
 
     /// `ensure` for `model` in `dir`, with every progress report it made.
     fn fetch(dir: &Path, model: &ModelFile) -> anyhow::Result<Vec<(u64, Option<u64>)>> {
-        fetch_on(cfg!(windows), dir, model)
-    }
-
-    /// As `fetch`, locking as Windows does when `windows`.
-    fn fetch_on(
-        windows: bool,
-        dir: &Path,
-        model: &ModelFile,
-    ) -> anyhow::Result<Vec<(u64, Option<u64>)>> {
         let mut reports = Vec::new();
         tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .unwrap()
-            .block_on(ensure_on(
-                windows,
+            .block_on(ensure_file(
                 &reqwest::Client::new(),
                 dir,
                 model,
@@ -509,54 +449,12 @@ mod tests {
         Ok(reports)
     }
 
+    /// Two threads racing `ensure` for the same model must not both
+    /// truncate the same `.part` file: the second should wait for the
+    /// first, then find the finished, verified download rather than
+    /// fetching it again.
     #[test]
     fn two_downloaders_of_the_same_model_do_not_corrupt_each_other() {
-        race(cfg!(windows));
-    }
-
-    /// As on Windows, where a lock on the part file would keep the
-    /// download itself from writing it.
-    #[test]
-    fn two_downloaders_locking_beside_the_part_file_do_not_corrupt_each_other() {
-        assert_eq!(
-            race(true),
-            ["race-test.bin", "race-test.lock"],
-            "the lock stays, and the part file is gone"
-        );
-    }
-
-    #[test]
-    fn a_download_locks_its_part_file_or_on_windows_a_file_beside_it() {
-        let part = Path::new("cache").join("tokenizer.part");
-        assert_eq!(lock_file(&part, false), part);
-        assert_eq!(
-            lock_file(&part, true),
-            Path::new("cache").join("tokenizer.lock")
-        );
-    }
-
-    /// The lock beside it leaves the part file as the last download did.
-    #[test]
-    fn a_download_locked_beside_its_part_file_carries_on_from_it() {
-        let dir = tempfile::tempdir().unwrap();
-        let body = body();
-        let server = TestServer::serve(body.clone(), true, None);
-        let model = pinned("beside.bin", server.port, &body);
-        std::fs::write(dir.path().join("beside.part"), &body[..1000]).unwrap();
-
-        fetch_on(true, dir.path(), &model).unwrap();
-
-        assert_eq!(std::fs::read(dir.path().join("beside.bin")).unwrap(), body);
-        assert_eq!(server.asked(), [Some(1000)], "the rest only");
-        assert_eq!(names(dir.path()), ["beside.bin", "beside.lock"]);
-    }
-
-    /// Two threads racing `ensure` for the same model, locking as
-    /// Windows does when `windows`, must not both truncate the same
-    /// `.part` file: the second should wait for the first, then find the
-    /// finished, verified download rather than fetching it again. What
-    /// they leave behind.
-    fn race(windows: bool) -> Vec<String> {
         let dir = tempfile::tempdir().unwrap();
         let body: Vec<u8> = (0..200_000u32).map(|i| (i % 251) as u8).collect();
         let sha256 = format!("{:x}", Sha256::digest(&body));
@@ -582,7 +480,7 @@ mod tests {
                         .unwrap();
                     let client = reqwest::Client::new();
                     barrier.wait();
-                    rt.block_on(ensure_on(windows, &client, &dir, &model, &mut |_, _, _| {}))
+                    rt.block_on(ensure_file(&client, &dir, &model, &mut |_, _, _| {}))
                 })
             })
             .collect();
@@ -598,7 +496,11 @@ mod tests {
             1,
             "the second downloader should find the first's finished file, not fetch it again"
         );
-        names(dir.path())
+        assert_eq!(
+            names(dir.path()),
+            ["race-test.bin"],
+            "the part file is gone"
+        );
     }
 
     #[test]
@@ -760,32 +662,19 @@ mod tests {
         );
     }
 
-    /// German's pack and charles's English state, as this system caches
-    /// them: Core ML's on a Mac, ONNX's elsewhere.
+    /// German's pack and charles's English state, as the cache holds
+    /// them.
     fn here() -> (&'static str, &'static str) {
-        if cfg!(target_os = "macos") {
-            (
-                "pocket-tts-coreml-lineofflight/v2.1/german",
-                "pocket-tts-coreml-lineofflight/v2.1/english_2026-10/constants_bin/charles.safetensors",
-            )
-        } else {
-            (
-                "pocket-tts-onnx-lineofflight/onnx/german",
-                "pocket-tts-onnx-lineofflight/voices/english_2026-10/charles.safetensors",
-            )
-        }
+        (
+            "pocket-tts-coreml-lineofflight/v2.1/german",
+            "pocket-tts-coreml-lineofflight/v2.1/english_2026-10/constants_bin/charles.safetensors",
+        )
     }
 
     #[test]
     fn cache_dir_ends_with_woofer() {
         let dir = cache_dir().unwrap();
-        // `%LOCALAPPDATA%\woofer\cache` on Windows.
-        let end = if cfg!(windows) {
-            "woofer/cache"
-        } else {
-            "woofer"
-        };
-        assert!(dir.ends_with(end), "{dir:?}");
+        assert!(dir.ends_with("woofer"), "{dir:?}");
         let charles = voice_file(Language::English, "charles").unwrap();
         assert_eq!(path(&charles).unwrap(), dir.join(here().1));
     }
@@ -832,7 +721,7 @@ mod tests {
         let kokoro = "pocket-tts-kokoro-voices-lineofflight";
         let emma =
             "pocket-tts-coreml-lineofflight/v2.1/english_2026-10/constants_bin/emma.safetensors";
-        let heart = "pocket-tts-onnx-lineofflight/voices/french/heart.safetensors";
+        let heart = "pocket-tts-coreml-lineofflight/v2.1/french/constants_bin/heart.safetensors";
         put(cache.path(), "kokoro-v1.0-fp32.onnx", 3_000);
         put(cache.path(), "kokoro-voice-bf_emma.bin", 500);
         put(cache.path(), "naist-jdic-0.15.0/sys.dic", 900);
@@ -860,8 +749,8 @@ mod tests {
                 ("kokoro-voice-bf_emma.bin", 500),
                 ("naist-jdic-0.15.0", 900),
                 (emma, 700),
-                (kokoro, 2_000),
                 (heart, 600),
+                (kokoro, 2_000),
             ]
         );
         assert_eq!(
@@ -871,34 +760,25 @@ mod tests {
                 "pocket-tts-coreml-lineofflight/v2.1",
                 "pocket-tts-coreml-lineofflight/v2.1/english_2026-10",
                 "pocket-tts-coreml-lineofflight/v2.1/english_2026-10/constants_bin",
-                "pocket-tts-onnx-lineofflight",
-                "pocket-tts-onnx-lineofflight/voices",
-                "pocket-tts-onnx-lineofflight/voices/french",
+                "pocket-tts-coreml-lineofflight/v2.1/french",
+                "pocket-tts-coreml-lineofflight/v2.1/french/constants_bin",
             ],
             "the directories the packs are in stay"
         );
     }
 
-    /// Parakeet Unified's Core ML export, which heard English on a Mac
-    /// until Ultra heard every language there, goes, all 1.1 GB of it; its
-    /// ONNX export, which hears English elsewhere, stays.
+    /// Parakeet Unified's Core ML export, which heard English until Ultra
+    /// heard every language, goes, all 1.1 GB of it.
     #[test]
-    fn prune_removes_unified_s_core_ml_export_and_keeps_its_onnx_one() {
+    fn prune_removes_unified_s_core_ml_export() {
         let cache = tempfile::tempdir().unwrap();
         let core_ml = "parakeet-unified-en-0.6b-coreml";
         let encoder = "parakeet_unified_encoder_int8.mlmodelc/weights/weight.bin";
         put(cache.path(), &format!("{core_ml}/vocab.json"), 400);
         put(cache.path(), &format!("{core_ml}/{encoder}"), 600);
-        put(cache.path(), "parakeet-unified-en-0.6b-onnx/vocab.txt", 10);
 
         assert_eq!(prune(cache.path()), [(core_ml.to_string(), 1_000)]);
-        assert_eq!(
-            tree(cache.path()),
-            [
-                "parakeet-unified-en-0.6b-onnx",
-                "parakeet-unified-en-0.6b-onnx/vocab.txt"
-            ]
-        );
+        assert!(tree(cache.path()).is_empty());
     }
 
     /// Every path on the list is removed, whichever it is.
@@ -906,7 +786,7 @@ mod tests {
     fn prune_removes_every_retired_path() {
         let cache = tempfile::tempdir().unwrap();
         let retired = retired();
-        assert!(retired.len() > 100, "{}", retired.len());
+        assert!(retired.len() >= 100, "{}", retired.len());
         for path in &retired {
             put(cache.path(), path, 1);
         }
@@ -929,14 +809,11 @@ mod tests {
             "pocket-tts-coreml-lineofflight/v2.1/german/constants_bin/juergen.safetensors",
             "pocket-tts-coreml-lineofflight/v2.1/german/constants_bin/emma.json",
             "pocket-tts-coreml-lineofflight/v2.1/klingon/constants_bin/emma.safetensors",
-            "pocket-tts-onnx-lineofflight/voices/french/alba.safetensors",
-            "pocket-tts-onnx-lineofflight/onnx/italian/bundle.json",
+            "pocket-tts-coreml-lineofflight/voices/english_2026-10/daan.safetensors",
             "pocket-tts-encoder/model.safetensors",
             "pocket-tts-clone/english_2026-10.safetensors",
             "parakeet-ultra-coreml/Encoder.mlmodelc/weights/weight.bin",
             "parakeet-tdt-0.6b-v3-coreml/parakeet_v3_vocab.json",
-            "parakeet-tdt-0.6b-v3-onnx/nemo128.onnx",
-            "parakeet-unified-en-0.6b-onnx/vocab.txt",
             "sounds/start.wav",
             "agents.json",
             "woofer.sock",
@@ -965,7 +842,6 @@ mod tests {
 
     /// A retired path that is a link, or reached through one, is left as
     /// it is, and so is where the link leads, out of the cache or in it.
-    #[cfg(unix)]
     #[test]
     fn prune_follows_no_link() {
         use std::os::unix::fs::symlink;
@@ -999,7 +875,6 @@ mod tests {
     }
 
     /// One that cannot be removed is warned of, and the rest go anyway.
-    #[cfg(unix)]
     #[test]
     fn prune_carries_on_past_one_it_cannot_remove() {
         use std::os::unix::fs::PermissionsExt;
@@ -1019,11 +894,10 @@ mod tests {
 
     /// The list holds plain paths inside the cache, and none of them is,
     /// or holds, a file say fetches or reads: no pack's or woofer's, in
-    /// any language or either format, nor a clone's.
+    /// any language, nor a clone's.
     #[test]
     fn nothing_say_fetches_is_retired() {
         use crate::tts::pocket::hub::{CLONE_DIR, ENCODER_DIR};
-        use crate::tts::pocket::packs::Format;
         let retired = retired();
         for path in &retired {
             let parts = Path::new(path).components();
@@ -1033,18 +907,16 @@ mod tests {
             );
         }
         let mut fetched = vec![ENCODER_DIR.to_string(), CLONE_DIR.to_string()];
-        for format in [Format::CoreMl, Format::Onnx] {
-            for language in Language::ALL {
-                let pack = format.pack(language).into_iter();
-                fetched.extend(pack.map(|f| f.file.into_owned()));
-                for voice in crate::voices::in_order() {
-                    if let Ok(file) = format.voice_file(language, voice.id) {
-                        fetched.push(file.file.into_owned());
-                    }
+        for language in Language::ALL {
+            let pack = pack(language).into_iter();
+            fetched.extend(pack.map(|f| f.file.into_owned()));
+            for voice in crate::voices::in_order() {
+                if let Ok(file) = voice_file(language, voice.id) {
+                    fetched.push(file.file.into_owned());
                 }
             }
         }
-        assert!(fetched.len() > 600, "{}", fetched.len());
+        assert!(fetched.len() > 300, "{}", fetched.len());
         for file in &fetched {
             for path in &retired {
                 let under = file.starts_with(&format!("{path}/"));

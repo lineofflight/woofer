@@ -282,7 +282,6 @@ impl Recorded for Relay {
 /// Whether the screen is locked, as the window server says: an
 /// undocumented key of a documented dictionary, so a missing one is no
 /// lock.
-#[cfg(target_os = "macos")]
 pub fn locked() -> bool {
     use core_foundation::base::{CFType, TCFType};
     use core_foundation::boolean::CFBoolean;
@@ -305,12 +304,6 @@ pub fn locked() -> bool {
         .find(CFString::from_static_string("CGSSessionScreenIsLocked"))
         .and_then(|value| value.downcast::<CFBoolean>())
         .is_some_and(bool::from)
-}
-
-/// Elsewhere a lock is not seen.
-#[cfg(not(target_os = "macos"))]
-pub fn locked() -> bool {
-    false
 }
 
 #[cfg(test)]

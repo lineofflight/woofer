@@ -12,7 +12,6 @@
 //! daemon on 9663 and always find no daemon; each also points `HOME` at
 //! a fresh temporary directory, so the config file it edits and the
 //! database the Stats tab reads are never the user's real ones.
-#![cfg(unix)]
 
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use std::io::{Read, Write};
@@ -597,20 +596,9 @@ fn the_listen_tab_changes_listen_s_settings() {
 
     screen.send(TAB); // Agents -> Per agent
     screen.send(TAB); // Per agent -> You
-    // The Key row's value is the system's: a Mac's key, or on Linux the
-    // compositor's bind.
     let text = screen.wait_for_text("Sounds      on");
     assert!(text.contains("Key"), "{text:?}");
-
-    // Off a Mac the language picks the model, in a row before Sounds.
-    let language = listen::config::Language::offered(common::Os::HERE);
-    if language {
-        screen.send(DOWN); // to Language
-        screen.send(RIGHT); // English -> Any language, saved at once
-        screen.wait_for_text("Language    Any language");
-    } else {
-        assert!(!text.contains("Language"), "{text:?}");
-    }
+    assert!(!text.contains("Language"), "{text:?}");
     screen.send(DOWN); // to Sounds
     screen.send(RIGHT); // on -> off
     screen.wait_for_text("Sounds      off");
@@ -627,10 +615,5 @@ fn the_listen_tab_changes_listen_s_settings() {
         text.starts_with("[speech]\nvoice = \"charles\"\nvolume = 0.8\n"),
         "{text}"
     );
-    let saved = if language {
-        "[dictation]\nlanguage = \"any\"\nsounds = false\n"
-    } else {
-        "[dictation]\nsounds = false\n"
-    };
-    assert!(text.ends_with(saved), "{text}");
+    assert!(text.ends_with("[dictation]\nsounds = false\n"), "{text}");
 }

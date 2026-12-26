@@ -1,6 +1,6 @@
 //! Long pauses cut short before the recogniser hears them. Parakeet
-//! Unified hears 5.6 s back, and after a pause of the room of about 5 s or
-//! more it drops the first word or so said next; v3 now and then past 14.
+//! Unified heard 5.6 s back, and after a pause of the room of about 5 s or
+//! more it dropped the first word or so said next; v3 now and then past 14.
 //! So each pause is heard for its first `HEAD`, in which the words before
 //! it are heard out, and its last `END`, just before speech starts again;
 //! the rest is never heard. Over 36 pairs of synthetic sentences, pauses

@@ -1,5 +1,5 @@
 //! Parakeet Ultra through Core ML, the encoder on the Neural Engine: the
-//! one recogniser on a Mac, for English and for any language. Ultra is
+//! one recogniser, for every language. Ultra is
 //! Moondream's post-trained Parakeet TDT v3, which hears the same 25
 //! languages (<https://huggingface.co/moondream/parakeet-ultra>), as
 //! FluidInference converted it with v3's inputs and outputs, so v3's

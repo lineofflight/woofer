@@ -1,10 +1,8 @@
 //! Fetching a model from Hugging Face, pinned to a revision
-//! and to each file's sha256, with `curl`, which every Mac and most Linux
-//! systems have. A file already there is kept; a download lands under a
+//! and to each file's sha256, with `curl`, which every Mac has. A file already there is kept; a download lands under a
 //! `.part` name first, so an interrupted one is never taken for whole, and
 //! takes its own name only once it matches its pin.
 
-use crate::config::{Config, Language};
 use crate::engine;
 use anyhow::{Context, Result};
 use std::io::IsTerminal;
@@ -21,31 +19,12 @@ pub struct Pin {
     pub files: &'static [(&'static str, &'static str, u64)],
 }
 
-/// Parakeet Unified, as bobNight exported it for ONNX Runtime, everywhere
-/// but the Mac: the int8 encoder, whose weights sit beside it and come
-/// last, and the prediction network and joint in one graph.
-#[cfg(not(target_os = "macos"))]
-#[rustfmt::skip]
-const UNIFIED: Pin = Pin {
-    repo: "bobNight/parakeet-unified-en-0.6b-onnx",
-    revision: "09e9060322d99c5f070010724786e6ee090fd51d",
-    dir: engine::unified::onnx::DIR,
-    files: &[
-        ("tokenizer.model", "07d4e5a63840a53ab2d4d106d2874768143fb3fbdd47938b3910d2da05bfb0a9", 251_056),
-        ("vocab.txt", "ae61c9b743cb47c04ce6fb130444210646ed0f40c953c77ee1855185960af94f", 4_929),
-        ("decoder_joint.int8.onnx", "7f76ad5f35035f25630075699c6c942a2c0c05ff42cb398f966f3c256d148e1e", 8_995_064),
-        ("encoder.int8.onnx", "c81adfab77634e00c1668a221a14f244c5fb3409e7c14eeebaf6ac963425910f", 42_606_669),
-        ("encoder.int8.onnx.data", "3d54dd04646c15677bd2844a84df3770b12cc1ce183481f7b6e0def31c92114a", 611_491_584),
-    ],
-};
-
 /// Parakeet Ultra, Moondream's post-trained Parakeet TDT v3, as
 /// FluidInference converted it for Core ML: v3's preprocessor and
 /// vocabulary, Ultra's prediction network, and `JointDecisionv3`, the
 /// joint with the top 64 tokens the vocabulary is scored by
-/// (`engine::bias`). It hears every language on a Mac, and a dictation
+/// (`engine::bias`). It hears every language, and a dictation
 /// again with the same encoder, whose weights come last.
-#[cfg(target_os = "macos")]
 #[rustfmt::skip]
 const ULTRA: Pin = Pin {
     repo: "FluidInference/parakeet-ultra-coreml",
@@ -73,44 +52,10 @@ const ULTRA: Pin = Pin {
     ],
 };
 
-/// Parakeet TDT v3, as istupakov exported it for ONNX Runtime and
-/// onnx-asr, everywhere but the Mac: int8 weights, and the mel
-/// spectrogram as a graph of its own. The encoder comes last, as on the
-/// Mac.
-#[cfg(not(target_os = "macos"))]
-#[rustfmt::skip]
-const V3: Pin = Pin {
-    repo: "istupakov/parakeet-tdt-0.6b-v3-onnx",
-    revision: "8f23f0c03c8761650bdb5b40aaf3e40d2c15f1ce",
-    dir: engine::onnx::DIR,
-    files: &[
-        ("vocab.txt", "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d", 93_939),
-        ("nemo128.onnx", "a9fde1486ebfcc08f328d75ad4610c67835fea58c73ba57e3209a6f6cf019e9f", 139_764),
-        ("decoder_joint-model.int8.onnx", "eea7483ee3d1a30375daedc8ed83e3960c91b098812127a0d99d1c8977667a70", 18_202_004),
-        ("encoder-model.int8.onnx", "6139d2fa7e1b086097b277c7149725edbab89cc7c7ae64b23c741be4055aff09", 652_183_999),
-    ],
-};
-
-/// The model that hears `language` on this system: on a Mac Parakeet
-/// Ultra, whatever the language; elsewhere Unified for English and v3
-/// for any language, the other never fetched for it.
-pub fn pin(language: Language) -> &'static Pin {
-    #[cfg(target_os = "macos")]
-    {
-        let _ = language;
-        &ULTRA
-    }
-    #[cfg(not(target_os = "macos"))]
-    match language {
-        Language::English => &UNIFIED,
-        Language::Any => &V3,
-    }
-}
-
-/// What listen hears with, as `config` has it: the model that hears its
-/// language, on a Mac every language, and a dictation again too.
-pub fn pins(config: &Config) -> Vec<&'static Pin> {
-    vec![pin(config.language)]
+/// The model listen hears with: Parakeet Ultra, which hears every
+/// language, and a dictation again too.
+pub fn pin() -> &'static Pin {
+    &ULTRA
 }
 
 /// Whether `pin` is whole in `models`: its last file is there.
@@ -120,29 +65,24 @@ fn whole(models: &Path, pin: &Pin) -> bool {
         .is_some_and(|last| models.join(pin.dir).join(last.0).exists())
 }
 
-/// Whether all `config` hears with is whole in `models`.
-pub fn present(models: &Path, config: &Config) -> bool {
-    pins(config).into_iter().all(|pin| whole(models, pin))
+/// Whether the model is whole in `models`.
+pub fn present(models: &Path) -> bool {
+    whole(models, pin())
 }
 
-/// Fetch what `config` hears with unless it is already whole: listen
-/// can't run without it.
-pub fn ensure(models: &Path, config: &Config) -> Result<()> {
-    let missing: Vec<&Pin> = pins(config)
-        .into_iter()
-        .filter(|pin| !whole(models, pin))
-        .collect();
-    if missing.is_empty() {
+/// Fetch the model unless it is already whole: listen can't run without
+/// it.
+pub fn ensure(models: &Path) -> Result<()> {
+    let pin = pin();
+    if whole(models, pin) {
         return Ok(());
     }
-    let bytes = missing.iter().flat_map(|pin| pin.files).map(|f| f.2).sum();
+    let bytes = pin.files.iter().map(|f| f.2).sum();
     println!(
         "fetching dictation's model first, once: about {}",
         about(bytes)
     );
-    missing
-        .into_iter()
-        .try_for_each(|pin| fetch_pin(models, pin))
+    fetch_pin(models, pin)
 }
 
 /// `bytes` as a person would round them: to the nearest 10 MB.
@@ -151,11 +91,9 @@ fn about(bytes: u64) -> String {
     format!("{} MB", tens as u64 * 10)
 }
 
-/// Fetch whatever is missing of what `config` hears with into `models`.
-pub fn fetch(models: &Path, config: &Config) -> Result<()> {
-    pins(config)
-        .into_iter()
-        .try_for_each(|pin| fetch_pin(models, pin))
+/// Fetch whatever is missing of the model into `models`.
+pub fn fetch(models: &Path) -> Result<()> {
+    fetch_pin(models, pin())
 }
 
 /// Fetch whatever is missing of `pin` into `models`.
@@ -217,45 +155,38 @@ fn download(url: &str, out: &Path, sha256: &str, bytes: u64) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::Language;
-
-    /// Every pin there is: each language's.
-    fn every_pin() -> Vec<&'static Pin> {
-        Language::ALL.into_iter().map(pin).collect()
-    }
 
     #[test]
     fn every_file_is_pinned_by_its_sha256_and_size() {
-        for pin in every_pin() {
-            assert_eq!(pin.revision.len(), 40, "{}", pin.repo);
-            for &(path, sha256, bytes) in pin.files {
-                assert_eq!(sha256.len(), 64, "{path}");
-                assert!(sha256.bytes().all(|b| b.is_ascii_hexdigit()), "{path}");
-                assert!(bytes > 0, "{path}");
-            }
+        let pin = pin();
+        assert_eq!(pin.revision.len(), 40, "{}", pin.repo);
+        for &(path, sha256, bytes) in pin.files {
+            assert_eq!(sha256.len(), 64, "{path}");
+            assert!(sha256.bytes().all(|b| b.is_ascii_hexdigit()), "{path}");
+            assert!(bytes > 0, "{path}");
         }
     }
 
     /// `present` looks for one file, so it is the one fetched last.
     #[test]
-    fn the_file_that_marks_a_model_whole_comes_last() {
-        for language in Language::ALL {
-            let pin = pin(language);
-            let (dir, marker) = engine::model(language);
-            assert_eq!(pin.dir, dir);
-            assert_eq!(pin.files.last().unwrap().0, marker);
-        }
+    fn the_file_that_marks_the_model_whole_comes_last() {
+        let (dir, marker) = engine::model();
+        assert_eq!(pin().dir, dir);
+        assert_eq!(pin().files.last().unwrap().0, marker);
+        let models = tempfile::tempdir().unwrap();
+        assert!(!present(models.path()));
+        let whole = models.path().join(dir).join(marker);
+        std::fs::create_dir_all(whole.parent().unwrap()).unwrap();
+        std::fs::write(&whole, b"whole").unwrap();
+        assert!(present(models.path()));
     }
 
-    /// On a Mac Parakeet Ultra hears every language, fetched whole, its
-    /// encoder last: the one model, which hears a dictation again with
-    /// that same encoder.
-    #[cfg(target_os = "macos")]
+    /// Parakeet Ultra hears every language, fetched whole, its encoder
+    /// last: the one model, which hears a dictation again with that same
+    /// encoder.
     #[test]
-    fn a_mac_hears_every_language_through_parakeet_ultra() {
-        for language in Language::ALL {
-            assert_eq!(pin(language).repo, "FluidInference/parakeet-ultra-coreml");
-        }
+    fn every_language_is_heard_through_parakeet_ultra() {
+        assert_eq!(pin().repo, "FluidInference/parakeet-ultra-coreml");
         let encoder: Vec<&str> = ULTRA
             .files
             .iter()
@@ -267,44 +198,6 @@ mod tests {
         assert_eq!(encoder[..3], whole, "{encoder:?}");
         assert_eq!(encoder.len(), 4, "{encoder:?}");
         assert_eq!(about(ULTRA.files.iter().map(|f| f.2).sum()), "630 MB");
-    }
-
-    /// Only the model of the language set is fetched: on a Mac the same
-    /// one hears a dictation again.
-    #[test]
-    fn one_model_is_fetched_for_the_language_set() {
-        for language in Language::ALL {
-            let config = Config {
-                language,
-                ..Config::default()
-            };
-            let pins = pins(&config);
-            assert_eq!(pins.len(), 1, "{language:?}");
-            assert_eq!(pins[0].dir, pin(language).dir);
-        }
-    }
-
-    /// Only the model of the language chosen is looked for, so someone
-    /// on English never needs v3, nor the reverse; on a Mac one model
-    /// hears both.
-    #[test]
-    fn each_language_s_model_is_present_on_its_own() {
-        let models = tempfile::tempdir().unwrap();
-        let (dir, marker) = engine::model(Language::English);
-        let whole = models.path().join(dir).join(marker);
-        std::fs::create_dir_all(whole.parent().unwrap()).unwrap();
-        std::fs::write(&whole, b"whole").unwrap();
-        let english = Config::default();
-        let any = Config {
-            language: Language::Any,
-            ..english.clone()
-        };
-        assert!(present(models.path(), &english));
-        assert_eq!(
-            present(models.path(), &any),
-            cfg!(target_os = "macos"),
-            "one model for both on a Mac alone"
-        );
     }
 
     #[test]

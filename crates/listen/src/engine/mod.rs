@@ -1,31 +1,22 @@
-//! The recognisers. On a Mac one hears every language: Parakeet Ultra,
-//! Moondream's post-trained Parakeet TDT v3, through Core ML, the encoder
-//! on the Neural Engine to spare the battery (see `ultra`). Elsewhere,
-//! through ONNX Runtime, one for each language setting: English is heard
-//! by NVIDIA's Parakeet Unified 0.6B, made to stream (see `unified`), and
-//! any language by Parakeet TDT v3 0.6B, which hears 25 languages and
-//! tells them apart itself.
+//! The recognisers. One hears every language: Parakeet Ultra, Moondream's
+//! post-trained Parakeet TDT v3, through Core ML, the encoder on the
+//! Neural Engine to spare the battery (see `ultra`). Another recogniser
+//! plugs in as a `Recognizer` that `load` picks.
 //!
 //! v3, and so Ultra, was made to hear a whole recording, so listen
 //! streams it through a window (see `tdt`): each step hears the 15 s up
 //! to the audio just recorded, and a word is given up to about 2 s after
-//! it was said. `coreml` and `onnx` are v3's backends, and Ultra runs
-//! through `coreml`.
+//! it was said. `coreml` is v3's backend, and Ultra runs through it.
 
-use crate::config::Language;
 use crate::vocabulary::Vocabulary;
 use anyhow::Result;
 use std::path::Path;
 use std::time::Duration;
 
 pub mod bias;
-#[cfg(target_os = "macos")]
 pub mod coreml;
-pub mod onnx;
 pub mod tdt;
-#[cfg(target_os = "macos")]
 pub mod ultra;
-pub mod unified;
 pub mod window;
 
 /// The window each v3 step hears, in 80 ms frames: 12 new frames a step, and
@@ -93,71 +84,30 @@ pub trait Recognizer: Send {
     fn forget(&mut self) {}
 }
 
-/// How often the recogniser for `language` gives text while speech goes
-/// on: once a step of its window, 0.96 s for v3 and Ultra, which hears
-/// every language on a Mac, and 0.56 s for Unified, which hears English
-/// elsewhere. Heard through the test recordings, 80 ms at a time, each
-/// step gives some; only a pause leaves one with none.
-pub fn step(language: Language) -> Duration {
-    #[cfg(target_os = "macos")]
-    let frames = {
-        let _ = language;
-        CHUNK
-    };
-    #[cfg(not(target_os = "macos"))]
-    let frames = match language {
-        Language::English => unified::LAYOUT.chunk,
-        Language::Any => CHUNK,
-    };
-    Duration::from_secs_f64((frames * window::FRAME_SAMPLES) as f64 / SAMPLE_RATE as f64)
+/// How often the recogniser gives text while speech goes on: once a step
+/// of its window, 0.96 s. Heard through the test recordings, 80 ms at a
+/// time, each step gives some; only a pause leaves one with none.
+pub fn step() -> Duration {
+    Duration::from_secs_f64((CHUNK * window::FRAME_SAMPLES) as f64 / SAMPLE_RATE as f64)
 }
 
-/// The directory, under the models directory, of the model that hears
-/// `language` on this system, and a file in it that is there only once
-/// the download is whole: on a Mac Ultra's, whatever the language.
-pub fn model(language: Language) -> (&'static str, &'static str) {
-    #[cfg(target_os = "macos")]
-    {
-        let _ = language;
-        ultra::MODEL
-    }
-    #[cfg(not(target_os = "macos"))]
-    match language {
-        Language::English => unified::MODEL,
-        Language::Any => (onnx::DIR, "encoder-model.int8.onnx"),
-    }
+/// The directory, under the models directory, of the model that hears,
+/// and a file in it that is there only once the download is whole.
+pub fn model() -> (&'static str, &'static str) {
+    ultra::MODEL
 }
 
-/// Load the recogniser for `language` on this system: Ultra on Core ML on
-/// a Mac, where nothing else is tried, whatever the language; Unified or
-/// v3 on ONNX Runtime elsewhere. With `reread`, Ultra keeps each
-/// dictation to hear it again whole (`Recognizer::reread`); nothing else
-/// does.
-pub fn load(language: Language, models: &Path, reread: bool) -> Result<Box<dyn Recognizer>> {
-    #[cfg(target_os = "macos")]
-    {
-        let _ = language;
-        Ok(Box::new(ultra::load(models, reread)?))
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = reread;
-        match language {
-            Language::English => unified::load(models),
-            Language::Any => v3(models),
-        }
-    }
+/// Load the recogniser: Ultra on Core ML. With `reread`, it keeps each
+/// dictation to hear it again whole (`Recognizer::reread`).
+pub fn load(models: &Path, reread: bool) -> Result<Box<dyn Recognizer>> {
+    Ok(Box::new(ultra::load(models, reread)?))
 }
 
-/// Parakeet TDT v3 on this system, streamed, whatever the language set:
-/// what hears say's speech back in its round trips, whose error rates
-/// were measured through it.
+/// Parakeet TDT v3, streamed: what hears say's speech back in its round
+/// trips, whose error rates were measured through it.
 pub fn v3(models: &Path) -> Result<Box<dyn Recognizer>> {
     let layout = window::Layout::v3(CHUNK, HOLDBACK);
-    #[cfg(target_os = "macos")]
-    return Ok(Box::new(coreml::load(models, layout)?));
-    #[cfg(not(target_os = "macos"))]
-    return Ok(Box::new(onnx::load(models, layout)?));
+    Ok(Box::new(coreml::load(models, layout)?))
 }
 
 /// Hear a whole recording through `engine`, in pieces of `chunk` samples as
@@ -202,12 +152,8 @@ pub fn read_wav(path: &Path) -> Result<Vec<f32>> {
 mod tests {
     use super::*;
 
-    /// On a Mac Ultra hears every language, a step each 0.96 s; elsewhere
-    /// Unified hears English sooner.
     #[test]
-    fn each_language_gives_text_once_a_step_of_its_recogniser() {
-        let ms = |language| step(language).as_millis();
-        let english = if cfg!(target_os = "macos") { 960 } else { 560 };
-        assert_eq!((ms(Language::English), ms(Language::Any)), (english, 960));
+    fn text_comes_once_a_step_of_the_window() {
+        assert_eq!(step().as_millis(), 960);
     }
 }

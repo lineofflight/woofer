@@ -8,7 +8,7 @@ Kyutai's Pocket TTS speaks and NVIDIA's Parakeet hears, both on your own machine
 
 ## Install
 
-woofer needs a Mac with Apple Silicon and macOS 14 (Sonoma) or later. It also builds on [Linux](docs/linux.md) and [Windows](docs/windows.md), though it doesn't ship for them.
+woofer needs a Mac with Apple Silicon and macOS 14 (Sonoma) or later.
 
 With Homebrew:
 
@@ -43,13 +43,13 @@ For agents running over SSH, forward port 9663.
 
 ## Using it
 
-Hold Right Command while you speak and let go when you're done, or tap it and speak: it stops a second after you finish a thought, or when you tap again. Your words are typed into whatever has focus. On a Mac, if another window has come to the front by then, as when an agent's script switches apps, yours is brought back just long enough to type them. When nothing gets typed, because that window is gone, a password field has the keyboard or the microphone sent only silence, the dictation window says why for a few seconds, and the words wait in the menu. While an app keeps secure input on, as Secure Keyboard Entry in Terminal or iTerm2 does, macOS hides your keys from woofer and lets it type nothing, so the key starts no dictation, and the window and `woofer status` name the app.
+Hold Right Command while you speak and let go when you're done, or tap it and speak: it stops a second after you finish a thought, or when you tap again. Your words are typed into whatever has focus. If another window has come to the front by then, as when an agent's script switches apps, yours is brought back just long enough to type them. When nothing gets typed, because that window is gone, a password field has the keyboard or the microphone sent only silence, the dictation window says why for a few seconds, and the words wait in the menu. While an app keeps secure input on, as Secure Keyboard Entry in Terminal or iTerm2 does, macOS hides your keys from woofer and lets it type nothing, so the key starts no dictation, and the window and `woofer status` name the app.
 
 - Esc cancels.
 - Pressed with another key, as in ⌘C, it's a normal shortcut.
-- Double-tap it, or flip Live Mode in the menu bar or run `woofer live`, to keep the mic open (two rising notes say it's on, two falling ones that it's off): each thing you say is typed into the window that was in front when live mode started and sent with Return there. On a Mac that window is brought back as above while you're in another one, and closing it ends live mode. A tap sends what you're saying now; holding the key pauses listening until you let go; a double tap, Esc, 5 minutes of silence or locking the screen ends it. On speakers you can talk over an agent to stop it, where the microphone has voice detection (macOS 14 and later); elsewhere it doesn't listen while an agent speaks.
+- Double-tap it, or flip Live Mode in the menu bar or run `woofer live`, to keep the mic open (two rising notes say it's on, two falling ones that it's off): each thing you say is typed into the window that was in front when live mode started and sent with Return there. That window is brought back as above while you're in another one, and closing it ends live mode. A tap sends what you're saying now; holding the key pauses listening until you let go; a double tap, Esc, 5 minutes of silence or locking the screen ends it. On speakers you can talk over an agent to stop it, where the microphone has voice detection (macOS 14 and later); elsewhere it doesn't listen while an agent speaks.
 - Agents pause while you dictate, and the Mac's other audio ducks automatically.
-- To keep dictation to a few apps on a Mac, add them under Type into in Settings > You, or list them under `[dictation]` in `~/.config/woofer/config.toml`, as `apps = ["Herdr", "Zed"]`. Every dictation, held, tapped or live, then goes to the last of their windows you were in, brought to the front just long enough to type, and never anywhere else. With none of them open, the words wait in the menu. Rex takes every dictation, and Herdr each live turn as you finish it, without coming to the front.
+- To keep dictation to a few apps, add them under Type into in Settings > You, or list them under `[dictation]` in `~/.config/woofer/config.toml`, as `apps = ["Herdr", "Zed"]`. Every dictation, held, tapped or live, then goes to the last of their windows you were in, brought to the front just long enough to type, and never anywhere else. With none of them open, the words wait in the menu. Rex takes every dictation, and Herdr each live turn as you finish it, without coming to the front.
 
 Run `woofer --help` for the full command list.
 

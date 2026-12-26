@@ -37,13 +37,11 @@ impl Drop for Lowered {
     }
 }
 
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(test)]
 pub(crate) use mac::RAISING;
-#[cfg(target_os = "macos")]
 pub use mac::{headphones, lower, settle};
 
 /// A four-character code, as Core Audio's constants are.
-#[cfg(any(target_os = "macos", test))]
 pub(super) const fn code(c: &[u8; 4]) -> u32 {
     u32::from_be_bytes(*c)
 }
@@ -51,7 +49,6 @@ pub(super) const fn code(c: &[u8; 4]) -> u32 {
 /// Whether an output, by how it is connected and, built in, by its data
 /// source, is in your ears: Bluetooth (AirPods), or the headphone jack.
 /// A USB or HDMI output may be speakers, so it counts as them.
-#[cfg(any(target_os = "macos", test))]
 fn in_ears(transport: u32, source: Option<u32>) -> bool {
     const BLUETOOTH: u32 = code(b"blue");
     const BLUETOOTH_LE: u32 = code(b"blea");
@@ -64,25 +61,8 @@ fn in_ears(transport: u32, source: Option<u32>) -> bool {
     }
 }
 
-/// Elsewhere, speakers are assumed.
-#[cfg(not(target_os = "macos"))]
-pub fn headphones() -> bool {
-    false
-}
-
-/// Elsewhere the speakers are left alone, for now.
-#[cfg(not(target_os = "macos"))]
-pub fn lower(_to: f32) -> Lowered {
-    Lowered::none()
-}
-
-/// Nothing comes back up where nothing went down.
-#[cfg(not(target_os = "macos"))]
-pub fn settle() {}
-
 /// Core Audio's properties, which the microphone's voice detection reads
 /// too.
-#[cfg(target_os = "macos")]
 pub(super) mod mac {
     use super::{Lowered, code, in_ears};
     use std::ffi::c_void;
