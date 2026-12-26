@@ -8,7 +8,7 @@
 //! value the setting cannot take is refused, never clamped.
 
 use anyhow::{Context, Result, anyhow, bail};
-use listen::config::{APPS, Key as Hotkey, MAX_VOLUME, VOLUME_STEP};
+use listen::config::{APPS, Key as Hotkey, Language, MAX_VOLUME, VOLUME_STEP};
 use listen::tui::app::{ALL as ROWS, Row, Setting as Listened};
 use say::config::{self, CHARACTER, MAX_CHARACTER, SPEECH};
 use say::mcp::PERSONA;
@@ -81,6 +81,7 @@ impl Key {
             Key::Character => CHARACTER,
             Key::Listen(row) => match row {
                 Row::Key => "key",
+                Row::Language => "language",
                 Row::Sounds => "sounds",
                 Row::BackgroundVolume => "background.volume",
                 Row::History => "history",
@@ -166,6 +167,7 @@ impl Current {
             Key::Character => self.character.as_deref().unwrap_or(PERSONA).into(),
             Key::Listen(row) => match row {
                 Row::Key => listen.key.name().into(),
+                Row::Language => listen.language.name().into(),
                 Row::Sounds => listen.sounds.into(),
                 Row::BackgroundVolume => listen.background.volume.into(),
                 Row::History => listen.history.into(),
@@ -215,6 +217,14 @@ impl Current {
                             .map(|k| Named {
                                 id: k.name(),
                                 label: k.label(),
+                            })
+                            .into(),
+                    )),
+                    Row::Language => Some(Choices::Named(
+                        Language::ALL
+                            .map(|l| Named {
+                                id: l.name(),
+                                label: l.label(),
                             })
                             .into(),
                     )),
@@ -477,6 +487,12 @@ fn listened(row: Row, value: &str) -> Result<Listened> {
                 .find(|key| key.name() == value)
                 .ok_or_else(|| one_of("key", &Hotkey::ALL.map(Hotkey::name)))?,
         ),
+        Row::Language => Listened::Language(
+            Language::ALL
+                .into_iter()
+                .find(|language| language.name() == value)
+                .ok_or_else(|| one_of("language", &Language::ALL.map(Language::name)))?,
+        ),
         Row::Sounds => Listened::Sounds(truth()?),
         Row::BackgroundVolume => Listened::BackgroundVolume(
             value
@@ -539,6 +555,7 @@ mod tests {
     fn listen_names() -> Vec<&'static str> {
         vec![
             "dictation.key",
+            "dictation.language",
             "dictation.sounds",
             "dictation.background.volume",
             "dictation.history",
@@ -557,7 +574,7 @@ mod tests {
         ];
         want.extend(listen_names());
         assert_eq!(names(), want);
-        assert_eq!(names().len(), 10);
+        assert_eq!(names().len(), 11);
     }
 
     #[test]
@@ -587,6 +604,7 @@ mod tests {
             ("speech.quiet_hours", "off\n"),
             ("speech.character", "Calm.\n"),
             ("dictation.key", "right-shift\n"),
+            ("dictation.language", "any\n"),
             ("dictation.sounds", "true\n"),
             ("dictation.background.volume", "0\n"),
             ("dictation.history", "true\n"),
@@ -600,26 +618,6 @@ mod tests {
         assert_eq!(get(&path, Some("dictation.apps"), false), "[]\n");
     }
 
-    /// The one model hears every language: a `language` an older woofer
-    /// wrote stays in the file, but is no setting to get or set.
-    #[test]
-    fn the_language_is_no_setting() {
-        let before = "[dictation]\nlanguage = \"any\"\n";
-        let (_dir, path) = file(before);
-        let why = format!(
-            "no setting \"dictation.language\"; the settings are {}",
-            names().join(", ")
-        );
-        let e = read(&path, None, Some("dictation.language"), false).unwrap_err();
-        assert_eq!(e.to_string(), why);
-        let e = write(&path, "dictation.language", "english").unwrap_err();
-        assert_eq!(e.to_string(), why);
-        assert_eq!(text(&path), before);
-        assert!(!get(&path, None, false).contains("language"));
-        write(&path, "dictation.sounds", "false").unwrap();
-        assert_eq!(text(&path), format!("{before}sounds = false\n"), "kept");
-    }
-
     #[test]
     fn with_no_file_get_lists_the_defaults_as_toml() {
         let dir = tempfile::tempdir().unwrap();
@@ -627,7 +625,7 @@ mod tests {
         assert_eq!(
             get(&path, None, false),
             format!(
-                "speech.voice = \"charles\"\nspeech.volume = 0.8\nspeech.quiet_hours = \"off\"\nspeech.character = \"{PERSONA}\"\ndictation.key = \"right-command\"\ndictation.sounds = true\ndictation.background.volume = 50\ndictation.history = true\ndictation.learn_vocabulary = false\ndictation.apps = []\n"
+                "speech.voice = \"charles\"\nspeech.volume = 0.8\nspeech.quiet_hours = \"off\"\nspeech.character = \"{PERSONA}\"\ndictation.key = \"right-command\"\ndictation.language = \"any\"\ndictation.sounds = true\ndictation.background.volume = 50\ndictation.history = true\ndictation.learn_vocabulary = false\ndictation.apps = []\n"
             )
         );
         assert!(!path.exists(), "reading writes nothing");
@@ -678,6 +676,7 @@ mod tests {
                 "background",
                 "history",
                 "key",
+                "language",
                 "learn_vocabulary",
                 "sounds"
             ]
@@ -705,6 +704,7 @@ mod tests {
                     "\"character\"",
                     "\"dictation\"",
                     "\"key\"",
+                    "\"language\"",
                     "\"sounds\"",
                     "\"background\"",
                     "\"volume\"",
@@ -751,6 +751,17 @@ mod tests {
         assert_eq!(key_choices[4], json!({"id": "fn", "label": "Fn"}));
         assert_eq!(listen["key"]["value"], "right-command");
         assert_eq!(listen["key"]["help"], "tap or hold to dictate");
+        assert_eq!(
+            listen["language"],
+            json!({
+                "value": "any",
+                "help": "any of 25 languages, or English spelling only",
+                "choices": [
+                    {"id": "any", "label": "Any language"},
+                    {"id": "english", "label": "English"},
+                ],
+            })
+        );
         assert_eq!(
             listen["sounds"],
             json!({"value": true, "help": "a sound as dictation starts and stops"})
@@ -865,6 +876,7 @@ mod tests {
             ("dictation.sounds", "false"),
             ("dictation.background.volume", "20"),
             ("dictation.history", "false"),
+            ("dictation.language", "english"),
             ("dictation.learn_vocabulary", "true"),
             ("dictation.apps", "[\"Herdr\"]"),
         ];
@@ -874,7 +886,7 @@ mod tests {
         }
         assert_eq!(
             text(&path),
-            "# mine\n[speech]\nvoice = \"vera\"  # the voice\nvolume = 0.5\nquiet_hours = \"22:00-07:00\"\ncharacter = \"Calm, and brief.\"\n\n[dictation]\nkey = \"right-option\"\nsounds = false\nbackground.volume = 20\nhistory = false\nlearn_vocabulary = true\napps = [\"Herdr\"]\n"
+            "# mine\n[speech]\nvoice = \"vera\"  # the voice\nvolume = 0.5\nquiet_hours = \"22:00-07:00\"\ncharacter = \"Calm, and brief.\"\n\n[dictation]\nkey = \"right-option\"\nsounds = false\nbackground.volume = 20\nhistory = false\nlanguage = \"english\"\nlearn_vocabulary = true\napps = [\"Herdr\"]\n"
         );
     }
 
@@ -984,6 +996,11 @@ mod tests {
                 "dictation.key: \"f13\" is not a key; the keys are right-command, right-option, right-control, right-shift, fn",
             ),
             (
+                "dictation.language",
+                "french",
+                "dictation.language: \"french\" is not a language; the languages are any, english",
+            ),
+            (
                 "dictation.sounds",
                 "yes",
                 "dictation.sounds: \"yes\" is not true or false",
@@ -1016,13 +1033,7 @@ mod tests {
         assert_eq!(text(&path), before);
         // The old names are no settings now.
         let all = names().join(", ");
-        for old in [
-            "voice",
-            "listen.key",
-            "listen.fix",
-            "dictation.fix",
-            "dictation.language",
-        ] {
+        for old in ["voice", "listen.key", "listen.fix", "dictation.fix"] {
             let e = write(&path, old, "vera").unwrap_err();
             assert_eq!(
                 e.to_string(),

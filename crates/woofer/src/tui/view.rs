@@ -2110,6 +2110,7 @@ mod tests {
         );
         let listen = [
             "  > Key         Right Command         tap or hold to dictate",
+            "    Language    Any language          any of 25 languages",
             "    Sounds      on                    a sound as dictation starts and stops",
             "    Background  50%                   of your volume, for other sound while you dictate",
             "    History     on                    keeps the last 10 for woofer history; off forgets them",

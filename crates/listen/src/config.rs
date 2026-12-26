@@ -48,10 +48,44 @@ impl Key {
     }
 }
 
+/// What dictation is spelled in. Ultra hears 25 languages, tells them apart
+/// itself and can't be told one, so there is no list; English keeps it to
+/// the letters English is spelled in, so a short word it takes for another
+/// language, as "stop" for "Стоп", is heard as the likeliest English
+/// spelling.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Language {
+    #[default]
+    Any,
+    English,
+}
+
+impl Language {
+    pub const ALL: [Language; 2] = [Language::Any, Language::English];
+
+    /// The name people say, for menus.
+    pub fn label(self) -> &'static str {
+        match self {
+            Language::Any => "Any language",
+            Language::English => "English",
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Language::Any => "any",
+            Language::English => "english",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
     pub key: Key,
+    /// What dictation is spelled in: any language, or English alone.
+    pub language: Language,
     /// A sound when dictation starts and stops.
     pub sounds: bool,
     /// The Mac's other sound while you dictate.
@@ -87,6 +121,7 @@ impl Default for Config {
     fn default() -> Self {
         Config {
             key: Key::RightCommand,
+            language: Language::Any,
             sounds: true,
             background: Background::default(),
             history: true,
@@ -147,6 +182,7 @@ impl Config {
             match Config::deserialize(one) {
                 Ok(parsed) => match name.as_str() {
                     "key" => config.key = parsed.key,
+                    "language" => config.language = parsed.language,
                     "sounds" => config.sounds = parsed.sounds,
                     "history" => config.history = parsed.history,
                     "learn_vocabulary" => config.learn_vocabulary = parsed.learn_vocabulary,
@@ -331,6 +367,34 @@ mod tests {
         );
     }
 
+    /// The one model hears every language, and is kept to English only
+    /// when asked.
+    #[test]
+    fn any_language_is_heard_unless_told_english() {
+        assert_eq!(Config::default().language, Language::Any);
+        assert_eq!(Language::default(), Language::Any);
+        assert_eq!(Config::parse("").0.language, Language::Any);
+        for language in Language::ALL {
+            let text = format!("[dictation]\nlanguage = \"{}\"\n", language.name());
+            let (config, warnings) = Config::parse(&text);
+            assert!(warnings.is_empty(), "{warnings:?}");
+            assert_eq!(config.language, language);
+        }
+        let (config, warnings) = Config::parse("[dictation]\nlanguage = \"french\"\n");
+        assert_eq!(config.language, Language::Any);
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("language"), "{warnings:?}");
+    }
+
+    #[test]
+    fn a_language_is_named_as_written_and_as_said() {
+        assert_eq!(Language::ALL.map(Language::name), ["any", "english"]);
+        assert_eq!(
+            Language::ALL.map(Language::label),
+            ["Any language", "English"]
+        );
+    }
+
     #[test]
     fn an_unknown_setting_is_named() {
         let (_, warnings) = Config::parse("[dictation]\nvoice = \"charles\"\n");
@@ -340,9 +404,8 @@ mod tests {
 
     /// A key of the old `[listen]` table, or one it no longer had, is
     /// unknown in `[dictation]`, as any other is: `fix` among them, as a
-    /// Mac now hears every dictation again, `builtin_vocabulary`, as the
-    /// built-in names are always known, and `language`, as the one model
-    /// hears every language.
+    /// Mac now hears every dictation again, and `builtin_vocabulary`, as
+    /// the built-in names are always known.
     #[test]
     fn an_old_key_is_unknown() {
         for text in [
@@ -353,8 +416,6 @@ mod tests {
             "[dictation]\nfix = true\n",
             "[dictation]\nbuiltin_vocabulary = false\n",
             "[dictation]\nbuiltin_vocabulary = true\n",
-            "[dictation]\nlanguage = \"english\"\n",
-            "[dictation]\nlanguage = \"any\"\n",
         ] {
             let (config, warnings) = Config::parse(text);
             assert_eq!(config, Config::default(), "{text}");
@@ -391,7 +452,7 @@ mod tests {
             warnings,
             [
                 "ignoring `dictation.background`: expected a table, found integer",
-                "ignoring `dictation.x`: unknown field `x`, expected one of `key`, `sounds`, `background`, `history`, `learn_vocabulary`, `apps`",
+                "ignoring `dictation.x`: unknown field `x`, expected one of `key`, `language`, `sounds`, `background`, `history`, `learn_vocabulary`, `apps`",
             ]
         );
         let (config, warnings) =

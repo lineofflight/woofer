@@ -269,7 +269,7 @@ fn config_set_writes_a_setting_that_get_reads_back() {
     assert_eq!(
         run(home.path(), &["config", "get"]).0,
         format!(
-            "speech.voice = \"charles\"\nspeech.volume = 0.5\nspeech.quiet_hours = \"off\"\nspeech.character = \"{}\"\ndictation.key = \"right-option\"\ndictation.sounds = true\ndictation.background.volume = 20\ndictation.history = true\ndictation.learn_vocabulary = false\ndictation.apps = []\n",
+            "speech.voice = \"charles\"\nspeech.volume = 0.5\nspeech.quiet_hours = \"off\"\nspeech.character = \"{}\"\ndictation.key = \"right-option\"\ndictation.language = \"any\"\ndictation.sounds = true\ndictation.background.volume = 20\ndictation.history = true\ndictation.learn_vocabulary = false\ndictation.apps = []\n",
             say::mcp::PERSONA,
         )
     );
@@ -301,7 +301,7 @@ fn config_set_refuses_what_a_setting_cannot_take_and_leaves_the_file() {
     assert_eq!((stdout.as_str(), code), ("", Some(1)));
     assert_eq!(
         stderr,
-        "woofer: no setting \"colour\"; the settings are speech.voice, speech.volume, speech.quiet_hours, speech.character, dictation.key, dictation.sounds, dictation.background.volume, dictation.history, dictation.learn_vocabulary, dictation.apps\n"
+        "woofer: no setting \"colour\"; the settings are speech.voice, speech.volume, speech.quiet_hours, speech.character, dictation.key, dictation.language, dictation.sounds, dictation.background.volume, dictation.history, dictation.learn_vocabulary, dictation.apps\n"
     );
 }
 
@@ -331,6 +331,7 @@ fn config_get_json_shows_every_setting_and_what_it_can_be() {
             "background",
             "history",
             "key",
+            "language",
             "learn_vocabulary",
             "sounds"
         ]
@@ -351,7 +352,14 @@ fn config_get_json_shows_every_setting_and_what_it_can_be() {
 
     let listen = &json["dictation"];
     assert_eq!(listen["key"]["choices"].as_array().unwrap().len(), 5);
-    assert!(listen.get("language").is_none(), "one model hears them all");
+    assert_eq!(listen["language"]["value"], "any");
+    assert_eq!(
+        listen["language"]["choices"],
+        serde_json::json!([
+            {"id": "any", "label": "Any language"},
+            {"id": "english", "label": "English"},
+        ])
+    );
     let volume = &listen["background"]["volume"];
     assert_eq!(volume["value"], 50);
     assert_eq!(volume["min"], 0);

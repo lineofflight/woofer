@@ -115,7 +115,7 @@ impl Listen {
         feeds: Feeds,
     ) -> Result<Listen> {
         let started = Instant::now();
-        let mut engine = engine::load(models, true)?;
+        let mut engine = engine::load(config.language, models, true)?;
         // The first pass through a model compiles it; do that now, not on
         // the first word, nor, for the offline encoder, as the first
         // dictation ends.

@@ -7,6 +7,7 @@
 mod wer;
 
 use common::paths;
+use listen::config::Language;
 use listen::engine::{self, Recognizer, SAMPLE_RATE};
 use listen::pauses::Pauses;
 use std::path::PathBuf;
@@ -100,7 +101,7 @@ fn no_word_is_lost_after_a_long_pause() {
         .map(|(a, b)| wer::words(&format!("{} {}", said(a), said(b))).len())
         .sum();
     let pauses = [3.0, 6.0, 10.0, 14.0, 30.0];
-    let load = || engine::load(&paths::cache_dir(), false).unwrap();
+    let load = || engine::load(Language::Any, &paths::cache_dir(), false).unwrap();
     for db in [-60.0, -50.0] {
         let mut whole = load();
         let lost: Vec<usize> = pauses

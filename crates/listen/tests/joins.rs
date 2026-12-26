@@ -6,6 +6,7 @@
 //! joins -- --ignored`.
 
 use common::paths;
+use listen::config::Language;
 use listen::engine::{self, Recognizer, SAMPLE_RATE};
 use listen::fix;
 use listen::pauses::Pauses;
@@ -133,7 +134,7 @@ fn presses(
 #[test]
 #[ignore = "needs the Core ML model"]
 fn a_sentence_said_over_two_presses_is_joined_and_two_sentences_are_not() {
-    let inner = engine::load(&paths::cache_dir(), true).unwrap();
+    let inner = engine::load(Language::Any, &paths::cache_dir(), true).unwrap();
     let mut engine = Pauses::new(inner);
     let (mut joined, mut missed, mut wrong) = (0, 0, 0);
     for (tail, lead) in [(0.3, 0.4), (0.8, 1.0), (0.8, 2.6), (0.8, 6.0)] {
@@ -166,7 +167,7 @@ fn whole_sentences_are_never_joined() {
     const SENTENCES: [&str; 7] = [
         "refactor", "pause", "review", "question", "short", "ghostty", "voiceink",
     ];
-    let inner = engine::load(&paths::cache_dir(), true).unwrap();
+    let inner = engine::load(Language::Any, &paths::cache_dir(), true).unwrap();
     let mut engine = Pauses::new(inner);
     let mut wrong = 0;
     for first in SENTENCES {

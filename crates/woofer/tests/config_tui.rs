@@ -598,7 +598,9 @@ fn the_listen_tab_changes_listen_s_settings() {
     screen.send(TAB); // Per agent -> You
     let text = screen.wait_for_text("Sounds      on");
     assert!(text.contains("Key"), "{text:?}");
-    assert!(!text.contains("Language"), "{text:?}");
+    screen.send(DOWN); // to Language
+    screen.send(RIGHT); // Any language -> English, saved at once
+    screen.wait_for_text("Language    English");
     screen.send(DOWN); // to Sounds
     screen.send(RIGHT); // on -> off
     screen.wait_for_text("Sounds      off");
@@ -615,5 +617,8 @@ fn the_listen_tab_changes_listen_s_settings() {
         text.starts_with("[speech]\nvoice = \"charles\"\nvolume = 0.8\n"),
         "{text}"
     );
-    assert!(text.ends_with("[dictation]\nsounds = false\n"), "{text}");
+    assert!(
+        text.ends_with("[dictation]\nlanguage = \"english\"\nsounds = false\n"),
+        "{text}"
+    );
 }
