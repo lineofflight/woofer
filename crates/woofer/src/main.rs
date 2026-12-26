@@ -219,9 +219,9 @@ enum ConfigAction {
     Get {
         /// The setting: speech.voice, speech.volume, speech.quiet_hours,
         /// speech.character,
-        /// dictation.key, dictation.sounds, dictation.background.volume,
-        /// dictation.history, dictation.learn_vocabulary or
-        /// dictation.apps.
+        /// dictation.key, dictation.language, dictation.sounds,
+        /// dictation.background.volume, dictation.history,
+        /// dictation.learn_vocabulary or dictation.apps.
         key: Option<String>,
         /// Print JSON instead, with each setting's help and choices.
         #[arg(long)]
@@ -656,15 +656,20 @@ fn grant(which: Grant) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Hears `wav` through dictation's recogniser, as the daemon would,
-/// printing the text, then with `timings` the timings to stderr.
+/// Hears `wav` through dictation's recogniser, as the daemon streams it,
+/// printing the text, then with `timings` the timings to stderr. The
+/// stream is never kept to English, as what the daemon types can be.
 fn transcribe(wav: &Path, timings: bool, chunk_ms: u32) -> anyhow::Result<()> {
     use listen::engine::{self, SAMPLE_RATE};
     let samples = engine::read_wav(wav)?;
     let seconds = samples.len() as f32 / SAMPLE_RATE as f32;
 
     let loading = Instant::now();
-    let engine = engine::load(&common::paths::cache_dir(), false)?;
+    let engine = engine::load(
+        listen::config::Language::Any,
+        &common::paths::cache_dir(),
+        false,
+    )?;
     // Long pauses cut short, as a dictation hears them.
     let mut engine: Box<dyn engine::Recognizer> = Box::new(listen::pauses::Pauses::new(engine));
     let loaded = loading.elapsed();

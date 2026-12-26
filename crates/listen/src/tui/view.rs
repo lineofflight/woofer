@@ -3,7 +3,7 @@
 
 use super::app::{ALL, App, Mode, Row};
 use super::status::Status;
-use crate::config::Key;
+use crate::config::{Key, Language};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
@@ -13,6 +13,7 @@ use ratatui::widgets::{Block, Clear, List, ListItem, ListState, Paragraph};
 fn value(app: &App, row: Row) -> String {
     match row {
         Row::Key => app.key.label().to_string(),
+        Row::Language => app.language.label().to_string(),
         Row::Sounds => (if app.sounds { "on" } else { "off" }).to_string(),
         Row::BackgroundVolume => format!("{}%", app.background_volume),
         Row::History => (if app.history { "on" } else { "off" }).to_string(),
@@ -23,6 +24,10 @@ fn value(app: &App, row: Row) -> String {
 /// The line beside `row`: what its value does, where that depends on it.
 fn hint(app: &App, row: Row) -> &'static str {
     match row {
+        Row::Language => match app.language {
+            Language::Any => "any of 25 languages",
+            Language::English => "English spelling only",
+        },
         Row::BackgroundVolume => match app.background_volume {
             0 => "the Mac's other sound is muted while you dictate",
             100 => "the Mac's other sound is left at your volume",
@@ -152,10 +157,10 @@ mod tests {
     #[test]
     fn the_screen_shows_settings_and_status() {
         let text = render(&App::new(&Config::default()));
-        // The one model hears every language: none to pick.
-        assert!(!text.contains("Language"), "{text}");
         for want in [
             "Right Command",
+            "Language    Any language",
+            "any of 25 languages",
             "Sounds",
             "on",
             "Background  50%",
@@ -169,6 +174,16 @@ mod tests {
         ] {
             assert!(text.contains(want), "no {want:?} in\n{text}");
         }
+    }
+
+    #[test]
+    fn the_language_s_hint_says_what_is_picked() {
+        let text = render(&App::new(&Config {
+            language: Language::English,
+            ..Config::default()
+        }));
+        assert!(text.contains("Language    English "), "{text}");
+        assert!(text.contains("English spelling only"), "{text}");
     }
 
     #[test]

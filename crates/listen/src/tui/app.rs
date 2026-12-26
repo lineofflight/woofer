@@ -1,7 +1,7 @@
 //! listen's settings' state and what each key does to it. No terminal and
 //! no I/O: `update` returns effects for `woofer config` to carry out.
 
-use crate::config::{Config, Key as Hotkey};
+use crate::config::{Config, Key as Hotkey, Language};
 
 /// The background volumes offered, as a percentage of yours.
 pub const VOLUMES: [u32; 6] = [0, 10, 20, 30, 50, 100];
@@ -24,6 +24,7 @@ pub enum Key {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Row {
     Key,
+    Language,
     Sounds,
     BackgroundVolume,
     History,
@@ -31,8 +32,9 @@ pub enum Row {
 }
 
 /// The rows, top to bottom.
-pub const ALL: [Row; 5] = [
+pub const ALL: [Row; 6] = [
     Row::Key,
+    Row::Language,
     Row::Sounds,
     Row::BackgroundVolume,
     Row::History,
@@ -43,6 +45,7 @@ impl Row {
     pub fn label(self) -> &'static str {
         match self {
             Row::Key => "Key",
+            Row::Language => "Language",
             Row::Sounds => "Sounds",
             Row::BackgroundVolume => "Background",
             Row::History => "History",
@@ -55,6 +58,7 @@ impl Row {
     pub fn help(self) -> &'static str {
         match self {
             Row::Key => "tap or hold to dictate",
+            Row::Language => "any of 25 languages, or English spelling only",
             Row::Sounds => "a sound as dictation starts and stops",
             Row::BackgroundVolume => {
                 "how loud the Mac's other sound plays while you dictate, as a percentage of your volume"
@@ -69,6 +73,7 @@ impl Row {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Setting {
     Key(Hotkey),
+    Language(Language),
     Sounds(bool),
     BackgroundVolume(u32),
     History(bool),
@@ -95,6 +100,7 @@ pub enum Mode {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct App {
     pub key: Hotkey,
+    pub language: Language,
     pub sounds: bool,
     pub background_volume: u32,
     pub history: bool,
@@ -119,6 +125,7 @@ impl App {
     pub fn new(config: &Config) -> App {
         App {
             key: config.key,
+            language: config.language,
             sounds: config.sounds,
             background_volume: config.background.volume,
             history: config.history,
@@ -159,7 +166,11 @@ impl App {
                     let at = Hotkey::ALL.iter().position(|k| *k == self.key).unwrap_or(0);
                     self.mode = Mode::Picker(at);
                 }
-                Row::Sounds | Row::BackgroundVolume | Row::History | Row::Vocabulary => {
+                Row::Language
+                | Row::Sounds
+                | Row::BackgroundVolume
+                | Row::History
+                | Row::Vocabulary => {
                     return self.cycle(true);
                 }
             },
@@ -176,6 +187,10 @@ impl App {
             Row::Key => {
                 self.key = cycle(&Hotkey::ALL, self.key, forward);
                 self.save(Setting::Key(self.key))
+            }
+            Row::Language => {
+                self.language = cycle(&Language::ALL, self.language, forward);
+                self.save(Setting::Language(self.language))
             }
             Row::Sounds => {
                 self.sounds = !self.sounds;
@@ -260,6 +275,20 @@ mod tests {
     }
 
     #[test]
+    fn enter_flips_the_language() {
+        let mut a = app();
+        down_to(&mut a, Row::Language);
+        assert_eq!(
+            a.update(Key::Enter),
+            vec![Effect::Save(Setting::Language(Language::English))]
+        );
+        assert_eq!(
+            a.update(Key::Left),
+            vec![Effect::Save(Setting::Language(Language::Any))]
+        );
+    }
+
+    #[test]
     fn enter_toggles_sounds() {
         let mut a = app();
         down_to(&mut a, Row::Sounds);
@@ -282,6 +311,7 @@ mod tests {
             help,
             [
                 "tap or hold to dictate",
+                "any of 25 languages, or English spelling only",
                 "a sound as dictation starts and stops",
                 "how loud the Mac's other sound plays while you dictate, as a percentage of your volume",
                 "keeps the last 10 for woofer history; off forgets them",

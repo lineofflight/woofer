@@ -8,6 +8,7 @@
 //! to the audio just recorded, and a word is given up to about 2 s after
 //! it was said. `coreml` is v3's backend, and Ultra runs through it.
 
+use crate::config::Language;
 use crate::vocabulary::Vocabulary;
 use anyhow::Result;
 use std::path::Path;
@@ -97,10 +98,13 @@ pub fn model() -> (&'static str, &'static str) {
     ultra::MODEL
 }
 
-/// Load the recogniser: Ultra on Core ML. With `reread`, it keeps each
-/// dictation to hear it again whole (`Recognizer::reread`).
-pub fn load(models: &Path, reread: bool) -> Result<Box<dyn Recognizer>> {
-    Ok(Box::new(ultra::load(models, reread)?))
+/// Load the recogniser: Ultra on Core ML, kept to English for it
+/// (`ultra::Ultra::keep_to`). With `reread`, it keeps each dictation to
+/// hear it again whole (`Recognizer::reread`).
+pub fn load(language: Language, models: &Path, reread: bool) -> Result<Box<dyn Recognizer>> {
+    let mut ultra = ultra::load(models, reread)?;
+    ultra.keep_to(language);
+    Ok(Box::new(ultra))
 }
 
 /// Parakeet TDT v3, streamed: what hears say's speech back in its round

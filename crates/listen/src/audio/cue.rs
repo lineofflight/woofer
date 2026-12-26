@@ -401,7 +401,12 @@ mod tests {
         let tail = ms(crate::tail::BASE.as_millis() as u64);
         let stop = Cue::Stop.heard();
         let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
-        let mut engine = engine::load(&common::paths::cache_dir(), false).unwrap();
+        let mut engine = engine::load(
+            crate::config::Language::Any,
+            &common::paths::cache_dir(),
+            false,
+        )
+        .unwrap();
         let mut hear =
             |audio: &[f32]| words(&engine::transcribe(engine.as_mut(), audio, ms(80)).unwrap());
         for name in ["short", "refactor", "pause", "question", "review", "long"] {

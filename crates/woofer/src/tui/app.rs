@@ -1584,7 +1584,7 @@ mod tests {
     #[test]
     fn on_listen_s_tab_the_keys_change_listen_s_settings() {
         let mut app = to_listen(app());
-        // Below Key and Sounds.
+        // Below Key, Language and Sounds.
         let at = listen_app::ALL
             .iter()
             .position(|row| *row == listen_app::Row::BackgroundVolume);

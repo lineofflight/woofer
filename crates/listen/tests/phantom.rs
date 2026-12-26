@@ -12,7 +12,7 @@ use anyhow::Result;
 use common::paths;
 use listen::audio::cue::Cue;
 use listen::audio::{Capturer, Recorded};
-use listen::config::Config;
+use listen::config::{Config, Language};
 use listen::engine::{self, Recognizer, SAMPLE_RATE};
 use listen::keys::KeyEvent;
 use listen::output::Output;
@@ -55,7 +55,7 @@ struct Shared(Arc<Mutex<Box<dyn Recognizer>>>, Marks);
 fn shared(marks: Marks) -> Shared {
     static ENGINE: OnceLock<Arc<Mutex<Box<dyn Recognizer>>>> = OnceLock::new();
     let engine = ENGINE.get_or_init(|| {
-        let engine = engine::load(&paths::cache_dir(), true).unwrap();
+        let engine = engine::load(Language::Any, &paths::cache_dir(), true).unwrap();
         Arc::new(Mutex::new(engine))
     });
     Shared(engine.clone(), marks)

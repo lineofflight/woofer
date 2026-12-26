@@ -8,6 +8,7 @@ mod wer;
 
 use common::paths;
 use listen::audio::cue::Cue;
+use listen::config::Language;
 use listen::engine::{self, SAMPLE_RATE};
 use listen::tail::{self, Tail};
 use std::path::PathBuf;
@@ -93,7 +94,7 @@ fn errors(said: &str, heard: &str) -> usize {
 #[ignore = "needs the model"]
 fn a_word_the_base_tail_cuts_is_heard_whole_in_a_grown_one() {
     let stop = Cue::Stop.heard();
-    let mut engine = engine::load(&paths::cache_dir(), false).unwrap();
+    let mut engine = engine::load(Language::Any, &paths::cache_dir(), false).unwrap();
     let (mut cut, mut whole) = (0, 0);
     for (n, name) in FIXTURES.iter().enumerate() {
         let clean = engine::read_wav(&fixture(&format!("{name}.wav"))).unwrap();
