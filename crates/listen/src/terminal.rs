@@ -419,7 +419,6 @@ mod tests {
 
     /// Commands that stand in for the apps', each a script that keeps the
     /// arguments it was run with in `args` and what it read in `input`.
-    #[cfg(unix)]
     mod run {
         use super::*;
         use std::os::unix::fs::PermissionsExt;

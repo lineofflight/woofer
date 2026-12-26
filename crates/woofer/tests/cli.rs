@@ -1,4 +1,3 @@
-use common::Os;
 use common::paths::Paths;
 use rmcp::ServiceExt;
 use rmcp::model::{ClientCapabilities, Implementation, InitializeRequestParams};
@@ -42,10 +41,6 @@ fn woofer(home: &Path, port: u16) -> Command {
     for xdg in XDG.iter().chain(&HF) {
         command.env_remove(xdg);
     }
-    #[cfg(windows)]
-    command
-        .env("USERPROFILE", home)
-        .env("LOCALAPPDATA", home.join("AppData").join("Local"));
     command
 }
 
@@ -62,9 +57,7 @@ fn run(home: &Path, args: &[&str]) -> (String, String, Option<i32>) {
 
 /// woofer's paths with `home` as the home directory.
 fn paths(home: &Path) -> Paths {
-    Paths::resolve(Os::HERE, |name| {
-        (name == "HOME").then(|| home.as_os_str().to_owned())
-    })
+    Paths::resolve(|name| (name == "HOME").then(|| home.as_os_str().to_owned()))
 }
 
 #[test]
@@ -145,8 +138,7 @@ fn config_needs_a_terminal() {
 }
 
 /// The daemon's fresh check of the grants: both as JSON, as this test's own
-/// process has them on a Mac, which it never prompts for; both granted
-/// elsewhere, with nothing to grant.
+/// process has them, which it never prompts for.
 #[test]
 fn trusted_prints_both_grants() {
     let home = tempfile::tempdir().unwrap();
@@ -155,10 +147,7 @@ fn trusted_prints_both_grants() {
         .output()
         .unwrap();
     assert!(output.status.success(), "{:?}", output.status);
-    let grants: listen::grants::Grants = serde_json::from_slice(&output.stdout).unwrap();
-    if !cfg!(target_os = "macos") {
-        assert_eq!(grants, listen::grants::Grants::BOTH);
-    }
+    serde_json::from_slice::<listen::grants::Grants>(&output.stdout).unwrap();
 }
 
 /// Refused before the daemon is asked, so nothing is spoken.
@@ -241,36 +230,6 @@ fn clone_refuses_a_bad_name_and_touches_nothing() {
     );
 }
 
-/// dictation's settings line for `dictation.language`, which a system
-/// whose language picks the model has, after `dictation.key`.
-fn language_line() -> &'static str {
-    if listen::config::Language::offered(Os::HERE) {
-        "dictation.language = \"english\"\n"
-    } else {
-        ""
-    }
-}
-
-/// Learning a project's vocabulary, which only a Mac offers, as `config
-/// get` prints it untouched.
-fn learning_line() -> &'static str {
-    if cfg!(target_os = "macos") {
-        "dictation.learn_vocabulary = false\n"
-    } else {
-        ""
-    }
-}
-
-/// The apps dictation types into, which only a Mac offers, as `config get`
-/// prints them untouched.
-fn apps_line() -> &'static str {
-    if cfg!(target_os = "macos") {
-        "dictation.apps = []\n"
-    } else {
-        ""
-    }
-}
-
 #[test]
 fn config_set_writes_a_setting_that_get_reads_back() {
     let home = tempfile::tempdir().unwrap();
@@ -310,11 +269,8 @@ fn config_set_writes_a_setting_that_get_reads_back() {
     assert_eq!(
         run(home.path(), &["config", "get"]).0,
         format!(
-            "speech.voice = \"charles\"\nspeech.volume = 0.5\nspeech.quiet_hours = \"off\"\nspeech.character = \"{}\"\ndictation.key = \"right-option\"\n{}dictation.sounds = true\ndictation.background.volume = 20\ndictation.history = true\n{}{}",
+            "speech.voice = \"charles\"\nspeech.volume = 0.5\nspeech.quiet_hours = \"off\"\nspeech.character = \"{}\"\ndictation.key = \"right-option\"\ndictation.sounds = true\ndictation.background.volume = 20\ndictation.history = true\ndictation.learn_vocabulary = false\ndictation.apps = []\n",
             say::mcp::PERSONA,
-            language_line(),
-            learning_line(),
-            apps_line(),
         )
     );
     assert_eq!(
@@ -343,26 +299,9 @@ fn config_set_refuses_what_a_setting_cannot_take_and_leaves_the_file() {
 
     let (stdout, stderr, code) = run(home.path(), &["config", "get", "colour"]);
     assert_eq!((stdout.as_str(), code), ("", Some(1)));
-    let language = if language_line().is_empty() {
-        ""
-    } else {
-        "dictation.language, "
-    };
-    let learning = if learning_line().is_empty() {
-        ""
-    } else {
-        ", dictation.learn_vocabulary"
-    };
-    let live = if apps_line().is_empty() {
-        ""
-    } else {
-        ", dictation.apps"
-    };
     assert_eq!(
         stderr,
-        format!(
-            "woofer: no setting \"colour\"; the settings are speech.voice, speech.volume, speech.quiet_hours, speech.character, dictation.key, {language}dictation.sounds, dictation.background.volume, dictation.history{learning}{live}\n"
-        )
+        "woofer: no setting \"colour\"; the settings are speech.voice, speech.volume, speech.quiet_hours, speech.character, dictation.key, dictation.sounds, dictation.background.volume, dictation.history, dictation.learn_vocabulary, dictation.apps\n"
     );
 }
 
@@ -375,11 +314,7 @@ fn config_get_json_shows_every_setting_and_what_it_can_be() {
     let (stdout, stderr, code) = run(home.path(), &["config", "get", "--json"]);
     assert_eq!(code, Some(0), "{stderr}");
     let json: serde_json::Value = serde_json::from_str(&stdout).unwrap();
-    let sep = std::path::MAIN_SEPARATOR;
-    assert_eq!(
-        json["file"],
-        format!("~{sep}.config{sep}woofer{sep}config.toml")
-    );
+    assert_eq!(json["file"], "~/.config/woofer/config.toml");
     let keys = |part: &str| -> Vec<String> {
         let mut keys: Vec<_> = json[part].as_object().unwrap().keys().cloned().collect();
         keys.sort();
@@ -389,18 +324,17 @@ fn config_get_json_shows_every_setting_and_what_it_can_be() {
         keys("speech"),
         ["character", "quiet_hours", "voice", "volume"]
     );
-    let mut dictation = vec!["background", "history", "key", "sounds"];
-    if !language_line().is_empty() {
-        dictation.push("language");
-    }
-    if !learning_line().is_empty() {
-        dictation.push("learn_vocabulary");
-    }
-    if !apps_line().is_empty() {
-        dictation.push("apps");
-    }
-    dictation.sort();
-    assert_eq!(keys("dictation"), dictation);
+    assert_eq!(
+        keys("dictation"),
+        [
+            "apps",
+            "background",
+            "history",
+            "key",
+            "learn_vocabulary",
+            "sounds"
+        ]
+    );
 
     let voices = json["speech"]["voice"]["choices"].as_array().unwrap();
     assert!(voices.len() >= 21, "{}", voices.len());
@@ -417,17 +351,7 @@ fn config_get_json_shows_every_setting_and_what_it_can_be() {
 
     let listen = &json["dictation"];
     assert_eq!(listen["key"]["choices"].as_array().unwrap().len(), 5);
-    if language_line().is_empty() {
-        assert!(listen.get("language").is_none(), "one model on a Mac");
-    } else {
-        assert_eq!(
-            listen["language"]["choices"],
-            serde_json::json!([
-                {"id": "english", "label": "English"},
-                {"id": "any", "label": "Any language"},
-            ])
-        );
-    }
+    assert!(listen.get("language").is_none(), "one model hears them all");
     let volume = &listen["background"]["volume"];
     assert_eq!(volume["value"], 50);
     assert_eq!(volume["min"], 0);

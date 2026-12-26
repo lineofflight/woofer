@@ -2,9 +2,8 @@
 # crates in a release archive's THIRD_PARTY_NOTICES.md.
 #
 # `targets` narrows the dependency graph to the platform woofer ships:
-# macOS on Apple Silicon (see the README's Install).
-# That drops crates that only apply to Windows or Linux builds CI also
-# exercises but woofer does not ship.
+# macOS on Apple Silicon (see the README's Install). That drops crates
+# other targets' dependencies would pull in.
 targets = ["aarch64-apple-darwin"]
 
 # Dev-dependencies (tests only) and build-dependencies (compiled and run

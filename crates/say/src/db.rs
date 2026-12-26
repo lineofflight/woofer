@@ -2,9 +2,7 @@
 //! `$XDG_DATA_HOME/woofer/woofer.db` (`~/.local/share/woofer/woofer.db` when
 //! unset, macOS included, matching how `config.toml` follows XDG for
 //! settings).
-//! Its directory is mode 0700, the file 0600. Windows has no modes: both
-//! take the access list of the user's profile, which they are under
-//! unless `XDG_DATA_HOME` says otherwise. WAL mode lets the Stats tab
+//! Its directory is mode 0700, the file 0600. WAL mode lets the Stats tab
 //! read it while the daemon writes, or while the daemon is not running at
 //! all; a missing file means empty, never an error. `open` migrates the
 //! schema to what this build expects, tracked in `PRAGMA user_version` so
@@ -81,22 +79,15 @@ pub fn path() -> Option<PathBuf> {
     Some(common::paths::db_file())
 }
 
-/// Creates the directory at `dir`, mode 0700 on Unix, if it is missing.
-#[cfg(unix)]
+/// Creates the directory at `dir`, mode 0700, if it is missing.
 fn ensure_dir(dir: &Path) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     std::fs::create_dir_all(dir)?;
     std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
 }
 
-#[cfg(not(unix))]
-fn ensure_dir(dir: &Path) -> std::io::Result<()> {
-    std::fs::create_dir_all(dir)
-}
-
 /// Sets mode 0600 on `path` and its `-wal`/`-shm` siblings, when they
-/// exist, on Unix; a no-op elsewhere.
-#[cfg(unix)]
+/// exist.
 fn secure(path: &Path) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     for candidate in [
@@ -111,16 +102,10 @@ fn secure(path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-#[cfg(any(unix, test))]
 fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     let mut name = path.as_os_str().to_os_string();
     name.push(suffix);
     PathBuf::from(name)
-}
-
-#[cfg(not(unix))]
-fn secure(_path: &Path) -> std::io::Result<()> {
-    Ok(())
 }
 
 /// Opens (creating if needed) a private, read-write connection at `path`:
@@ -184,94 +169,24 @@ pub fn now() -> u64 {
 }
 
 /// Local calendar fields for `at` (whole seconds since the Unix epoch):
-/// year, month (1-12), day (1-31), hour, minute, second. The platform's
-/// own time zone: `localtime_r` on Unix, and on Windows the zone as its
-/// clocks stood at `at` (see `zoned`). UTC if Windows cannot say, and
-/// where there is neither.
+/// year, month (1-12), day (1-31), hour, minute, second, in the system's
+/// own time zone (`localtime_r`).
 pub fn local(at: u64) -> (i64, u32, u32, u32, u32, u32) {
-    #[cfg(unix)]
-    {
-        // SAFETY: `tm` is zeroed before `localtime_r` fills it from a
-        // `time_t` built from `at`; no pointers escape this function.
-        unsafe {
-            let time = at as libc::time_t;
-            let mut tm: libc::tm = std::mem::zeroed();
-            libc::localtime_r(&time, &mut tm);
-            (
-                1900 + i64::from(tm.tm_year),
-                1 + tm.tm_mon as u32,
-                tm.tm_mday as u32,
-                tm.tm_hour as u32,
-                tm.tm_min as u32,
-                tm.tm_sec as u32,
-            )
-        }
+    // SAFETY: `tm` is zeroed before `localtime_r` fills it from a
+    // `time_t` built from `at`; no pointers escape this function.
+    unsafe {
+        let time = at as libc::time_t;
+        let mut tm: libc::tm = std::mem::zeroed();
+        libc::localtime_r(&time, &mut tm);
+        (
+            1900 + i64::from(tm.tm_year),
+            1 + tm.tm_mon as u32,
+            tm.tm_mday as u32,
+            tm.tm_hour as u32,
+            tm.tm_min as u32,
+            tm.tm_sec as u32,
+        )
     }
-    #[cfg(windows)]
-    {
-        let utc = utc(at);
-        zoned(None, utc).unwrap_or(utc)
-    }
-    #[cfg(not(any(unix, windows)))]
-    {
-        utc(at)
-    }
-}
-
-/// Calendar fields for `at` in UTC, as `local` gives them: what Windows
-/// turns into local time, and the answer where nothing can.
-#[cfg(any(not(unix), test))]
-fn utc(at: u64) -> (i64, u32, u32, u32, u32, u32) {
-    let days = (at / 86_400) as i64;
-    let secs = at % 86_400;
-    let (y, m, d) = civil_from_days(days);
-    (
-        y,
-        m,
-        d,
-        (secs / 3600) as u32,
-        (secs % 3600 / 60) as u32,
-        (secs % 60) as u32,
-    )
-}
-
-/// The UTC calendar fields `utc` as the time zone `zone` had them at
-/// that time, the user's own zone when `None`: Windows applies the
-/// daylight saving in force then, not today's, so a day across a change
-/// of clocks is the day it was. `None` if it cannot say, as for a year no
-/// `SYSTEMTIME` holds.
-#[cfg(windows)]
-fn zoned(
-    zone: Option<&windows_sys::Win32::System::Time::DYNAMIC_TIME_ZONE_INFORMATION>,
-    (y, m, d, h, mi, s): (i64, u32, u32, u32, u32, u32),
-) -> Option<(i64, u32, u32, u32, u32, u32)> {
-    use windows_sys::Win32::Foundation::SYSTEMTIME;
-    use windows_sys::Win32::System::Time::SystemTimeToTzSpecificLocalTimeEx;
-    let zone = zone.map_or(std::ptr::null(), std::ptr::from_ref);
-    let utc = SYSTEMTIME {
-        wYear: u16::try_from(y).ok()?,
-        wMonth: m as u16,
-        wDay: d as u16,
-        wHour: h as u16,
-        wMinute: mi as u16,
-        wSecond: s as u16,
-        ..Default::default()
-    };
-    let mut local = SYSTEMTIME::default();
-    // SAFETY: `zone` is null, which asks for the user's own, or comes
-    // from a reference that outlives the call; the other two point to
-    // `SYSTEMTIME`s that do, `utc` to be read and `local` written.
-    if unsafe { SystemTimeToTzSpecificLocalTimeEx(zone, &utc, &mut local) } == 0 {
-        return None;
-    }
-    Some((
-        i64::from(local.wYear),
-        u32::from(local.wMonth),
-        u32::from(local.wDay),
-        u32::from(local.wHour),
-        u32::from(local.wMinute),
-        u32::from(local.wSecond),
-    ))
 }
 
 /// `at`'s local calendar day, as `YYYY-MM-DD`: the key every daily
@@ -402,7 +317,6 @@ mod tests {
         assert_eq!(len, 0, "checkpointed with nothing left to replay");
     }
 
-    #[cfg(unix)]
     #[test]
     fn the_directory_and_file_are_created_private() {
         use std::os::unix::fs::PermissionsExt;
@@ -452,69 +366,6 @@ mod tests {
         assert!(h < 24);
         assert!(mi < 60);
         assert!(s < 60);
-    }
-
-    /// What Windows turns into local time.
-    #[test]
-    fn utc_reads_the_calendar_fields_of_known_instants() {
-        assert_eq!(utc(0), (1970, 1, 1, 0, 0, 0));
-        assert_eq!(utc(1_704_069_045), (2024, 1, 1, 0, 30, 45));
-        assert_eq!(
-            utc(1_709_251_199),
-            (2024, 2, 29, 23, 59, 59),
-            "a leap day's last second"
-        );
-        assert_eq!(utc(1_709_251_200), (2024, 3, 1, 0, 0, 0));
-    }
-
-    /// The test cannot know the zone, only that Windows answered, and
-    /// with a time some quarter hours from UTC, no further than any zone
-    /// is.
-    #[cfg(windows)]
-    #[test]
-    fn windows_gives_local_time_in_a_zone_some_quarter_hours_from_utc() {
-        let seconds = |(y, m, d, h, mi, s): (i64, u32, u32, u32, u32, u32)| {
-            days_from_civil(y, m, d) * 86_400 + i64::from(h * 3600 + mi * 60 + s)
-        };
-        // A winter and a summer, either side of a change of clocks.
-        for at in [1_704_069_045, 1_720_000_000, now()] {
-            assert_eq!(zoned(None, utc(at)), Some(local(at)), "{at}");
-            let offset = seconds(local(at)) - seconds(utc(at));
-            assert!(offset.abs() <= 14 * 3600 && offset % 900 == 0, "{offset}");
-        }
-    }
-
-    /// In Eastern time, which every Windows knows: 5 hours behind UTC in
-    /// winter and 4 in summer, whichever of the two today is.
-    #[cfg(windows)]
-    #[test]
-    fn windows_applies_the_daylight_saving_in_force_at_the_time() {
-        use windows_sys::Win32::System::Time::{
-            DYNAMIC_TIME_ZONE_INFORMATION, EnumDynamicTimeZoneInformation,
-        };
-        let name: Vec<u16> = "Eastern Standard Time".encode_utf16().collect();
-        let mut zone = DYNAMIC_TIME_ZONE_INFORMATION::default();
-        let mut index = 0;
-        loop {
-            // SAFETY: `zone` is valid for the write of one such structure.
-            let status = unsafe { EnumDynamicTimeZoneInformation(index, &mut zone) };
-            assert_eq!(status, 0, "no Eastern time among {index} zones");
-            let key = &zone.TimeZoneKeyName;
-            if key.starts_with(&name) && key[name.len()] == 0 {
-                break;
-            }
-            index += 1;
-        }
-        assert_eq!(
-            zoned(Some(&zone), utc(1_704_069_045)),
-            Some((2023, 12, 31, 19, 30, 45)),
-            "winter: still the day before"
-        );
-        assert_eq!(
-            zoned(Some(&zone), utc(1_720_000_000)),
-            Some((2024, 7, 3, 5, 46, 40)),
-            "summer"
-        );
     }
 
     #[test]

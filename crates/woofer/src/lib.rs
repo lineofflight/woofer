@@ -4,11 +4,6 @@
 //! the log goes, what `woofer status` says, how each part is started and
 //! stopped, the settings screen, the settings read and written without
 //! it, and the Herdr mod.
-//!
-//! `service/windows.rs` keeps the rule `say` states for code that runs
-//! on one OS: its decisions compile under `cfg(any(windows, test))`, so
-//! every OS tests them, and only the calls into Task Scheduler are
-//! `cfg(windows)`.
 
 pub mod checklist;
 pub mod clone;

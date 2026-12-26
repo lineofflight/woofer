@@ -16,12 +16,8 @@ use crate::mute::Window;
 use crate::settings::{self, SETTINGS};
 use crate::vocabulary::{Respelling, Vocabulary};
 use crate::voices::{self, Voice};
-#[cfg(test)]
-use common::project::expand_on;
-use common::project::{ESCAPE, expand};
-use std::borrow::Cow;
-use std::ops::Range;
-use std::path::{MAIN_SEPARATOR, Path, PathBuf};
+use common::project::expand;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub const DEFAULT_VOLUME: f64 = 0.8;
@@ -174,7 +170,7 @@ impl Project {
         );
         let mut entries = Vec::new();
         for (dir, entry) in projects {
-            let name = format!("{PROJECTS}.{}", quoted(cfg!(windows), &dir));
+            let name = format!("{PROJECTS}.{dir:?}");
             let path = match expand(&dir, home) {
                 Ok(path) => path,
                 Err(e) => {
@@ -297,77 +293,12 @@ fn per_project() -> String {
     }
 }
 
-/// A project's key as a warning names it: as the file writes one, in
-/// double quotes. On Windows a key with a `\` in it goes in the single
-/// quotes that take one as it is, where they can hold the key.
-fn quoted(windows: bool, dir: &str) -> String {
-    let unheld = |c: char| c == '\'' || c.is_control();
-    if windows && dir.contains('\\') && !dir.contains(unheld) {
-        format!("'{dir}'")
-    } else {
-        format!("{dir:?}")
-    }
-}
-
-/// Why `text` is not TOML, as `settings::invalid` puts it. On Windows,
-/// where the parser stopped after a `\`, it also says how a path is
-/// written.
-pub fn invalid(text: &str, span: Option<Range<usize>>, message: &str) -> String {
-    invalid_on(cfg!(windows), text, span, message)
-}
-
-/// As `invalid`, as Windows has it when `windows`.
-fn invalid_on(windows: bool, text: &str, span: Option<Range<usize>>, message: &str) -> String {
-    // The line the parser stopped on, up to where it did.
-    let line = span
-        .as_ref()
-        .and_then(|span| text.get(..span.start))
-        .and_then(|before| before.rsplit('\n').next());
-    let escape = windows && line.is_some_and(|line| line.contains('\\'));
-    let invalid = settings::invalid(text, span, message);
-    if escape {
-        format!("{invalid}; {ESCAPE}")
-    } else {
-        invalid
-    }
-}
-
-/// `path` without the `\\?\` that `canonicalize` puts before it on
-/// Windows, which no message should show. The same path elsewhere, and
-/// where that is not all there is to take off: see `unverbatim`.
-pub fn plain(path: &Path) -> Cow<'_, Path> {
-    #[cfg(windows)]
-    if let Some(plain) = path.to_str().and_then(unverbatim) {
-        return Cow::Owned(plain.into());
-    }
-    Cow::Borrowed(path)
-}
-
-/// A Windows path without the `\\?\` before its drive or its share:
-/// `\\?\C:\code` is `C:\code`, and `\\?\UNC\host\share` is
-/// `\\host\share`. `None` for a path that starts any other way.
-#[cfg(any(windows, test))]
-fn unverbatim(path: &str) -> Option<String> {
-    let rest = path.strip_prefix(r"\\?\")?;
-    if let Some(share) = rest.strip_prefix(r"UNC\") {
-        return Some(format!(r"\\{share}"));
-    }
-    let drive = match rest.as_bytes() {
-        [letter, b':'] | [letter, b':', b'\\', ..] => letter.is_ascii_alphabetic(),
-        _ => false,
-    };
-    drive.then(|| rest.to_string())
-}
-
 /// `path` from `~` when it is under `home`, as project keys are written
-/// and paths shown: `~/code/website`, or `~` for home itself. On Windows
-/// `~\code\website`, as paths are written there, without the `\\?\` a
-/// canonical one starts with.
+/// and paths shown: `~/code/website`, or `~` for home itself.
 pub fn tilde(path: &Path, home: Option<&Path>) -> String {
-    let path = plain(path);
     match home.and_then(|home| path.strip_prefix(home).ok()) {
         Some(rest) if rest.as_os_str().is_empty() => "~".into(),
-        Some(rest) => format!("~{MAIN_SEPARATOR}{}", rest.display()),
+        Some(rest) => format!("~/{}", rest.display()),
         None => path.display().to_string(),
     }
 }
@@ -469,7 +400,7 @@ impl Config {
         let mut table = match text.parse::<toml::Table>() {
             Ok(table) => table,
             Err(e) => {
-                let invalid = invalid(text, e.span(), e.message());
+                let invalid = settings::invalid(text, e.span(), e.message());
                 return (
                     Self::default(),
                     vec![format!("{invalid}; using the defaults")],
@@ -549,8 +480,8 @@ pub fn character(text: &str) -> Result<Option<String>, String> {
 }
 
 /// The text of the user file at `path`, without the byte order mark an
-/// editor on Windows may start one with. A file in UTF-16, as PowerShell
-/// 5's `>` writes one, is an error saying so and how to fix it.
+/// editor may start one with. A file in UTF-16 is an error saying so and
+/// how to fix it.
 pub fn read_text(path: &Path) -> std::io::Result<String> {
     decode(std::fs::read(path)?)
         .map_err(|why| std::io::Error::new(std::io::ErrorKind::InvalidData, why))
@@ -560,7 +491,7 @@ pub fn read_text(path: &Path) -> std::io::Result<String> {
 /// none, put as `read_to_string` puts it but for UTF-16.
 fn decode(bytes: Vec<u8>) -> Result<String, &'static str> {
     if bytes.starts_with(&[0xFF, 0xFE]) || bytes.starts_with(&[0xFE, 0xFF]) {
-        return Err("it is UTF-16, as PowerShell's > writes it; save it as UTF-8");
+        return Err("it is UTF-16; save it as UTF-8");
     }
     let mut text = String::from_utf8(bytes).map_err(|_| "stream did not contain valid UTF-8")?;
     if text.starts_with('\u{FEFF}') {
@@ -590,12 +521,8 @@ mod tests {
 
     const HOME: &str = "/Users/me";
 
-    /// An absolute directory in this platform's form, existing nowhere.
-    const ABSOLUTE: &str = if cfg!(windows) {
-        r"C:\nowhere\api"
-    } else {
-        "/nowhere/api"
-    };
+    /// An absolute directory, existing nowhere.
+    const ABSOLUTE: &str = "/nowhere/api";
 
     /// `text` parsed with `HOME` as the home directory.
     fn parse(text: &str) -> (Config, Vec<String>) {
@@ -634,8 +561,7 @@ mod tests {
         assert!(warnings[0].starts_with("cannot read it"), "{warnings:?}");
     }
 
-    /// Notepad may start a file with one, and PowerShell 5 does whenever
-    /// it is told to write UTF-8.
+    /// An editor may start a file with one.
     #[test]
     fn a_user_file_is_read_without_its_byte_order_mark() {
         let dir = tempfile::tempdir().unwrap();
@@ -652,7 +578,7 @@ mod tests {
         assert_eq!(missing.kind(), std::io::ErrorKind::NotFound);
     }
 
-    /// PowerShell 5's `>` writes UTF-16, little end first.
+    /// Little end first.
     #[test]
     fn a_file_in_utf16_says_so_and_how_to_fix_it() {
         let dir = tempfile::tempdir().unwrap();
@@ -662,9 +588,7 @@ mod tests {
         let (c, warnings) = Config::read(&file);
         assert_eq!(
             warnings,
-            [
-                "cannot read it (it is UTF-16, as PowerShell's > writes it; save it as UTF-8); using the defaults"
-            ]
+            ["cannot read it (it is UTF-16; save it as UTF-8); using the defaults"]
         );
         assert_eq!(c.volume, 0.8, "the default");
 
@@ -1246,15 +1170,8 @@ mod tests {
         assert_eq!(c.agents[0].overrides, Overrides::default());
     }
 
-    /// What Windows says of a key that names no directory.
-    const NO_DRIVE: &str = r"expected a directory starting with a drive, such as C:\, or with ~\";
-
-    /// What this platform says of one.
-    const NO_DIRECTORY: &str = if cfg!(windows) {
-        NO_DRIVE
-    } else {
-        "expected a directory starting with / or ~/"
-    };
+    /// What is said of a key that names no directory.
+    const NO_DIRECTORY: &str = "expected a directory starting with / or ~/";
 
     #[test]
     fn a_project_is_a_directory_from_root_or_home() {
@@ -1288,132 +1205,6 @@ mod tests {
         );
         assert_eq!(c.projects.len(), 1, "an absolute path needs no home");
         assert_eq!(c.projects[0].dir, ABSOLUTE);
-    }
-
-    #[test]
-    fn on_windows_a_project_takes_either_separator() {
-        let home = Some(Path::new(HOME));
-        let under = |rest: &str| Ok(Path::new(HOME).join(rest));
-        assert_eq!(
-            expand_on(true, r"~\code\website", home),
-            under(r"code\website")
-        );
-        assert_eq!(
-            expand_on(true, "~/code/website", home),
-            under("code/website")
-        );
-        assert_eq!(expand_on(true, r"~\", home), under(""));
-        assert_eq!(expand_on(true, "~", home), under(""));
-        for dir in [r"~me\code", r"code\website", ""] {
-            assert_eq!(expand_on(true, dir, home), Err(NO_DRIVE), "{dir:?}");
-        }
-        assert_eq!(
-            expand_on(true, r"~\code", None),
-            Err("no home directory to expand ~ against")
-        );
-        // Elsewhere `\` is a character like any other, and may be in a name.
-        assert_eq!(
-            expand_on(false, r"~\code", home),
-            Err("expected a directory starting with / or ~/")
-        );
-    }
-
-    /// Only Windows tells a drive from a name, so only it can run this.
-    #[cfg(windows)]
-    #[test]
-    fn a_project_is_a_directory_from_a_drive_or_home() {
-        for dir in [r"C:\code\app", "C:/code/app", r"\\host\share\app"] {
-            assert_eq!(expand(dir, None), Ok(PathBuf::from(dir)), "{dir:?}");
-        }
-        for dir in [r"\code\app", "/code/app", "C:code", r"code\app"] {
-            assert_eq!(expand(dir, None), Err(NO_DRIVE), "{dir:?}");
-        }
-        let home = Path::new(r"C:\Users\me");
-        assert_eq!(
-            expand(r"~\code\app", Some(home)),
-            Ok(PathBuf::from(r"C:\Users\me\code\app"))
-        );
-        assert_eq!(
-            tilde(Path::new(r"C:\Users\me\code\app"), Some(home)),
-            r"~\code\app"
-        );
-        assert_eq!(tilde(Path::new(r"D:\code\app"), Some(home)), r"D:\code\app");
-    }
-
-    /// `[projects."C:\Users\me"]`, as a path is first written by hand, is
-    /// not TOML, or is and names somewhere else.
-    #[test]
-    fn on_windows_a_path_in_double_quotes_is_told_how_to_be_written() {
-        let how = r"inside double quotes \ starts an escape, so put the path in single quotes or write it with /";
-        for (text, line) in [
-            ("[projects.\"C:\\Users\\me\\code\"]\nvoice = \"eve\"", 1),
-            ("volume = 0.5\n[projects.\"~\\code\\x\"]", 2),
-        ] {
-            let e = text.parse::<toml::Table>().unwrap_err();
-            let plain = settings::invalid(text, e.span(), e.message());
-            let at = format!("not valid TOML at line {line} (");
-            assert!(plain.starts_with(&at), "{plain}");
-            assert_eq!(
-                invalid_on(true, text, e.span(), e.message()),
-                format!("{plain}; {how}")
-            );
-            assert_eq!(
-                invalid_on(false, text, e.span(), e.message()),
-                plain,
-                "elsewhere as ever"
-            );
-        }
-        // Any other slip says nothing of paths, whatever an earlier line holds.
-        for text in ["volume = ", "voice = 'a\\b'\nvolume = "] {
-            let e = text.parse::<toml::Table>().unwrap_err();
-            assert_eq!(
-                invalid_on(true, text, e.span(), e.message()),
-                settings::invalid(text, e.span(), e.message()),
-                "{text:?}"
-            );
-        }
-        // `\t` and `\n` are escapes: TOML, for a path with a tab and a line
-        // break in it.
-        let text = "[projects.\"C:\\temp\\new\"]";
-        let table: toml::Table = text.parse().unwrap();
-        let dir = table[PROJECTS].as_table().unwrap().keys().next().unwrap();
-        assert_eq!(dir, "C:\temp\new");
-        assert_eq!(expand_on(true, dir, None), Err(how));
-        assert_eq!(
-            expand_on(true, "~\\code\new", Some(Path::new(HOME))),
-            Err(how)
-        );
-    }
-
-    #[test]
-    fn on_windows_a_warning_names_a_project_as_the_file_writes_it() {
-        assert_eq!(quoted(true, r"C:\Users\me\code"), r"'C:\Users\me\code'");
-        assert_eq!(quoted(true, r"~\code\x"), r"'~\code\x'");
-        assert_eq!(quoted(true, "~/code/x"), r#""~/code/x""#);
-        // What single quotes cannot hold stays in double quotes, escaped.
-        assert_eq!(quoted(true, r"C:\it's"), r#""C:\\it's""#);
-        assert_eq!(quoted(true, "C:\temp"), r#""C:\temp""#);
-        // Elsewhere as ever.
-        for dir in [r"/tmp/a\b", "~/code/x"] {
-            assert_eq!(quoted(false, dir), format!("{dir:?}"));
-        }
-    }
-
-    /// woofer writes such a key in single quotes, or with each `\` doubled.
-    #[test]
-    fn a_windows_path_woofer_writes_reads_back_as_written() {
-        let temp = tempfile::tempdir().unwrap();
-        let file = temp.path().join("config.toml");
-        let dirs = [r"C:\Users\me\code", r"C:\it's\here", r"~\code\website"];
-        for dir in dirs {
-            settings::save_project(&file, dir, "voice", settings::Value::Voice(voice("eve")))
-                .unwrap();
-        }
-        let text = std::fs::read_to_string(&file).unwrap();
-        assert!(text.contains(r"[projects.'C:\Users\me\code']"), "{text}");
-        let table: toml::Table = text.parse().unwrap();
-        let keys: Vec<_> = table[PROJECTS].as_table().unwrap().keys().collect();
-        assert_eq!(keys, dirs);
     }
 
     #[test]
@@ -1482,75 +1273,17 @@ mod tests {
     #[test]
     fn paths_under_home_are_written_from_tilde() {
         let home = Some(Path::new(HOME));
-        // Joined as the system joins a path: `~\code\website` on Windows.
-        let sep = std::path::MAIN_SEPARATOR;
         assert_eq!(
-            tilde(&Path::new(HOME).join("code").join("website"), home),
-            format!("~{sep}code{sep}website")
+            tilde(Path::new("/Users/me/code/website"), home),
+            "~/code/website"
         );
-        if cfg!(unix) {
-            assert_eq!(
-                tilde(Path::new("/Users/me/code/website"), home),
-                "~/code/website"
-            );
-            assert_eq!(
-                tilde(Path::new("/Users/me/.config/woofer/config.toml"), home),
-                "~/.config/woofer/config.toml"
-            );
-        }
+        assert_eq!(
+            tilde(Path::new("/Users/me/.config/woofer/config.toml"), home),
+            "~/.config/woofer/config.toml"
+        );
         assert_eq!(tilde(Path::new("/Users/me"), home), "~");
         assert_eq!(tilde(Path::new("/Users/meadow/x"), home), "/Users/meadow/x");
         assert_eq!(tilde(Path::new("/srv/app"), home), "/srv/app");
         assert_eq!(tilde(Path::new("/Users/me/x"), None), "/Users/me/x");
-    }
-
-    #[test]
-    fn a_canonical_windows_path_loses_its_prefix() {
-        for (canonical, plain) in [
-            (r"\\?\C:\Users\me\code", Some(r"C:\Users\me\code")),
-            (r"\\?\d:\", Some(r"d:\")),
-            (r"\\?\C:", Some("C:")),
-            (r"\\?\UNC\host\share\code", Some(r"\\host\share\code")),
-            // A volume has no plainer name, and the rest have no prefix.
-            (
-                r"\\?\Volume{b75e2c83-0000-0000-0000-602f00000000}\code",
-                None,
-            ),
-            (r"\\?\C:code", None),
-            (r"\\?\", None),
-            (r"C:\Users\me", None),
-            (r"\\host\share", None),
-            (r"\\.\COM1", None),
-            ("/Users/me", None),
-            ("", None),
-        ] {
-            assert_eq!(unverbatim(canonical).as_deref(), plain, "{canonical}");
-        }
-        // Only Windows reads the prefix as one: elsewhere it is a name.
-        let named = Path::new(r"\\?\C:\code");
-        let shown = if cfg!(windows) {
-            r"C:\code"
-        } else {
-            r"\\?\C:\code"
-        };
-        assert_eq!(plain(named), Path::new(shown));
-    }
-
-    /// Canonical here is canonical with `\\?\` before it on Windows.
-    #[test]
-    fn a_canonical_path_is_shown_without_what_windows_puts_before_it() {
-        let temp = tempfile::tempdir().unwrap();
-        let home = plain(&temp.path().canonicalize().unwrap()).into_owned();
-        std::fs::create_dir(home.join("code")).unwrap();
-        let canonical = home.join("code").canonicalize().unwrap();
-        assert_eq!(plain(&canonical), home.join("code"));
-        assert_eq!(
-            plain(&canonical).canonicalize().unwrap(),
-            canonical,
-            "the same directory"
-        );
-        let sep = std::path::MAIN_SEPARATOR;
-        assert_eq!(tilde(&canonical, Some(&home)), format!("~{sep}code"));
-        assert!(!tilde(&canonical, None).starts_with(r"\\?\"));
     }
 }

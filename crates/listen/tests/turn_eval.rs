@@ -9,11 +9,9 @@
 //!
 //! `TURN_EVAL_CLIPS` is how many people's clips are heard, 200 unless it
 //! says: about a minute. What the clips say is never printed.
-#![cfg(target_os = "macos")]
 
 use common::paths;
 use listen::audio::speech::{FRAME, level_db};
-use listen::config::Language;
 use listen::engine::{self, Recognizer, SAMPLE_RATE, ultra};
 use listen::live;
 use listen::pauses::Pauses;
@@ -311,7 +309,7 @@ fn looks(ears: &mut Ears, clip: &Clip) -> Vec<Look> {
     let end = audio.len();
     audio.extend(room(samples(Duration::from_secs(4)), db, &mut seed));
 
-    let step = engine::step(Language::English);
+    let step = engine::step();
     let Ears { engine, voice } = ears;
     engine.reset();
     engine.preview(true);

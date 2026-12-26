@@ -37,7 +37,7 @@
 //! mode, which are sent while the next is heard (`Session::deliver`).
 //!
 //! A dictation that heard no speech (`Tail::spoken`) types nothing: on
-//! the room alone, under a second of it, Unified often hears "Okay." or
+//! the room alone, under a second of it, a recogniser may hear "Okay." or
 //! "Yeah.". Where something is to blame for nothing being typed, the
 //! window shown while you dictate says what (`crate::notice`).
 //!
@@ -68,9 +68,9 @@ use crate::text::TextFilter;
 use crate::trigger::{Action, Input, Trigger};
 use crate::turn::{self, Turn};
 use crate::vocabulary::Vocabulary;
+use common::Changed;
 use common::spoken::Spoken;
 use common::words::Words;
-use common::{Changed, Os};
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -129,19 +129,6 @@ const LATE: Duration = Duration::from_secs(5);
 /// How long a session that ends waits for the turns of live mode on their
 /// way to a terminal.
 const PARTING: Duration = Duration::from_secs(1);
-
-/// Whether the start sound plays before the microphone opens on `os`. On a
-/// Mac the microphone opens only once its device has started, about half
-/// a second, so the sound goes first and both are ready together. On
-/// Linux the stream opens at once and the device starts behind it, and a
-/// virtual machine's host starts its devices one at a time: the sound
-/// first has the host start the speakers, then the microphone, live half
-/// a second after the sound, so the first word said after it is lost.
-/// There the microphone opens first, and the sound's speakers start
-/// behind it.
-fn sound_first(os: Os) -> bool {
-    os != Os::Linux
-}
 
 /// Plays a cue: the system's player, or a test's.
 type Player = Arc<dyn Fn(Cue) + Send + Sync>;
@@ -244,8 +231,6 @@ pub struct Session {
     /// The last dictation, while the next may go on with its sentence.
     last: Option<Last>,
     play: Player,
-    /// The start sound plays before the microphone opens, not after.
-    sound_first: bool,
     /// Told as `recording` changes.
     changed: Changed,
     /// Where a dictation's words are noted, while a client listens.
@@ -440,7 +425,6 @@ impl Session {
             touched: None,
             last: None,
             play: Arc::new(sound),
-            sound_first: sound_first(Os::HERE),
             changed: Changed::default(),
             words: Words::default(),
             spoken: Spoken::default(),
@@ -824,7 +808,9 @@ impl Session {
         // Dropped, should the microphone fail or the press be a shortcut,
         // it speaks on at once; hushed once the press is a dictation.
         let say = self.hush.as_ref().map(|hush| hush());
-        if self.config.sounds && self.sound_first {
+        // The sound goes before the microphone opens, which waits for its
+        // device, about half a second: both are ready together.
+        if self.config.sounds {
             (self.play)(Cue::Start);
         }
         // Down before the microphone opens too, so the first word is not
@@ -832,7 +818,10 @@ impl Session {
         // comes back up at once.
         let volume = self.config.background.volume;
         let lowered = (volume < 100).then(|| self.capturer.lower(volume as f32 / 100.0));
-        let recording = match self.record() {
+        // Not waited for: the keys pressed while it starts, a double tap's
+        // second among them, are acted on at once, its recording hearing
+        // nothing until then.
+        let recording = match self.capturer.open() {
             Ok(r) => r,
             Err(e) => {
                 self.fail(format!("cannot record: {e:#}"));
@@ -840,9 +829,6 @@ impl Session {
                 return;
             }
         };
-        if self.config.sounds && !self.sound_first {
-            (self.play)(Cue::Start);
-        }
         self.engine.reset();
         // With `apps`, for the window of one of theirs that `aim` tells,
         // heard with its project's vocabulary.
@@ -883,19 +869,6 @@ impl Session {
         tracing::info!("dictation started");
     }
 
-    /// A recording of the microphone. Where the start sound goes first,
-    /// it is not waited for: a Mac's takes half a second to start, and
-    /// the keys pressed meanwhile, a double tap's second among them, are
-    /// acted on at once, its recording hearing nothing until then. On
-    /// Linux it is, so the sound plays once it has.
-    fn record(&self) -> anyhow::Result<Box<dyn Recorded>> {
-        if self.sound_first {
-            self.capturer.open()
-        } else {
-            self.capturer.start()
-        }
-    }
-
     /// Live mode on, off, or flipped with `None`, from the menu bar or
     /// `woofer live`: whether it now is on. Not while the key or a client
     /// dictates.
@@ -916,7 +889,7 @@ impl Session {
         if busy {
             return Err(Refusal::Busy);
         }
-        if self.config.sounds && self.sound_first {
+        if self.config.sounds {
             (self.play)(Cue::LiveOn);
         }
         // Waited for: the menu bar or `woofer live` asked, and is told
@@ -926,9 +899,6 @@ impl Session {
             self.fail(why.clone());
             Refusal::Unrecorded(why)
         })?;
-        if self.config.sounds && !self.sound_first {
-            (self.play)(Cue::LiveOn);
-        }
         self.begin_live(recording);
         Ok(true)
     }
@@ -938,7 +908,7 @@ impl Session {
     fn enter_live(&mut self) {
         let recording = match self.current.take() {
             Some(d) => d.recording,
-            None => match self.record() {
+            None => match self.capturer.open() {
                 Ok(recording) => recording,
                 Err(e) => {
                     self.fail(format!("cannot record: {e:#}"));
@@ -1009,7 +979,7 @@ impl Session {
 
     /// Why a dictation for `target`, a turn of live mode if `live`, has no
     /// window to go to, if it has none: never then typed into whatever is
-    /// in front. Where the system never says what is (Wayland), only
+    /// in front. Where the output never says what is, only
     /// `apps` needs it to, and a key's dictation never does.
     fn nowhere(&self, target: Option<i64>, live: bool) -> Option<Why> {
         if target.is_some() {
@@ -1477,8 +1447,7 @@ impl Session {
         let mut text = d.filter.push(&heard);
         // Only a client has its words as they come: what is typed waits
         // for them all, and no pause splits it.
-        let paused =
-            now.duration_since(d.last_speech) >= engine::step(self.config.language) + SETTLE;
+        let paused = now.duration_since(d.last_speech) >= engine::step() + SETTLE;
         if d.client.is_some() && paused {
             text.push_str(&d.filter.flush());
         }
@@ -1547,7 +1516,7 @@ impl Session {
     /// A tapped dictation has said what it meant to: the pause since its
     /// speech is as long as how its words end asks for (`turn`).
     fn said(&mut self) -> bool {
-        let step = engine::step(self.config.language);
+        let step = engine::step();
         let answers = self.live.as_ref().is_some_and(|live| live.spoke);
         let Some(d) = self.current.as_mut() else {
             return false;
@@ -2086,7 +2055,7 @@ fn guard(output: &dyn Output, front: Option<i64>) -> Result<(), (Why, &'static s
     if output.secure() {
         return Err((Why::Secure, "secure input has the keyboard"));
     }
-    // Where the system never says what is in front (Wayland), there is
+    // Where the output never says what is in front, there is
     // nothing to compare; where it did at the start and cannot now, stop.
     match (front, output.front()) {
         (Some(then), Some(now)) if then != now => {
@@ -2114,7 +2083,6 @@ fn turn_up(lowered: Option<Lowered>, cue: Option<Player>) {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::config::Language;
     use crate::learn::{Extract, Learner};
     use crate::secure::{Held, Secure};
     use crate::terminal::{Sent, Terminal};
@@ -2475,8 +2443,8 @@ pub(crate) mod tests {
     }
 
     /// Whether the start sound had played as the microphone opened, in a
-    /// session with sounds on that plays them `first` or after.
-    fn sounded_as_opened(first: bool) -> Option<bool> {
+    /// session with sounds on.
+    fn sounded_as_opened() -> Option<bool> {
         let sounded = Sounded::default();
         let config = Config {
             sounds: false,
@@ -2492,22 +2460,16 @@ pub(crate) mod tests {
                 played.store(true, Ordering::SeqCst);
             }
         });
-        s.sound_first = first;
         s.key(KeyEvent::Down, Instant::now());
         assert!(sounded.0.load(Ordering::SeqCst), "no start sound");
         *sounded.1.lock().unwrap()
     }
 
-    /// On a Mac the start sound plays as the microphone opens, which waits
-    /// for the device; on Linux the microphone opens first, so a virtual
-    /// machine's host starts it before the sound's speakers.
+    /// The start sound plays as the microphone opens, which waits for the
+    /// device.
     #[test]
-    fn the_start_sound_goes_first_on_a_mac_and_the_microphone_on_linux() {
-        assert!(sound_first(Os::Mac));
-        assert!(sound_first(Os::Windows));
-        assert!(!sound_first(Os::Linux));
-        assert_eq!(sounded_as_opened(true), Some(true));
-        assert_eq!(sounded_as_opened(false), Some(false));
+    fn the_start_sound_goes_before_the_microphone() {
+        assert_eq!(sounded_as_opened(), Some(true));
     }
 
     /// Hears a fixed script, and keeps the terms of the vocabulary each
@@ -2790,10 +2752,6 @@ pub(crate) mod tests {
         s.current.as_mut().unwrap().last_speech = Instant::now() - gap;
     }
 
-    fn english() -> Duration {
-        engine::step(Language::English)
-    }
-
     fn stopped(s: &Session) -> bool {
         s.current.as_ref().is_some_and(|d| d.stopped.is_some())
     }
@@ -2996,7 +2954,7 @@ pub(crate) mod tests {
     #[test]
     fn without_a_look_a_finished_thought_ends_once_the_pause_is_heard_out() {
         let (ended, _) = tapped(Box::new(Script(vec!["Change the port to 9663. "])));
-        let heard_out = turn::heard_out(engine::step(Config::default().language));
+        let heard_out = turn::heard_out(engine::step());
         assert!(at(ended, heard_out), "{ended:?}");
     }
 
@@ -3432,7 +3390,7 @@ pub(crate) mod tests {
 
     /// A session on `slow`, with sounds on, played `first` or after the
     /// microphone opens, and the cues it played.
-    fn slowly(slow: &Slow, first: bool) -> (Session, Arc<Mutex<Vec<Cue>>>) {
+    fn slowly(slow: &Slow) -> (Session, Arc<Mutex<Vec<Cue>>>) {
         let config = Config {
             sounds: false,
             history: false,
@@ -3441,7 +3399,6 @@ pub(crate) mod tests {
         let mut s = with_capturer(vec![], &Typed::default(), config, Box::new(slow.clone()));
         // Past `new`, which would write the sounds to the cache.
         s.config.sounds = true;
-        s.sound_first = first;
         s.locked = Box::new(|| false);
         s.headphones = Box::new(|| false);
         let cues = Arc::new(Mutex::new(Vec::new()));
@@ -3464,7 +3421,7 @@ pub(crate) mod tests {
     #[test]
     fn a_double_tap_chimes_live_mode_on_while_the_microphone_starts() {
         let slow = Slow::new(OPENING, false);
-        let (mut s, cues) = slowly(&slow, true);
+        let (mut s, cues) = slowly(&slow);
         let asked = Instant::now();
         let t = Instant::now();
         s.key(KeyEvent::Down, t);
@@ -3480,23 +3437,12 @@ pub(crate) mod tests {
         assert!(last_error(&s).is_empty());
     }
 
-    /// On Linux the microphone opens before the start sound, so a press
-    /// there waits for it.
-    #[test]
-    fn on_linux_a_press_waits_for_the_microphone_to_start() {
-        let slow = Slow::new(Duration::ZERO, false);
-        let (mut s, cues) = slowly(&slow, false);
-        s.key(KeyEvent::Down, Instant::now());
-        assert_eq!(slow.asked(), (1, 0));
-        assert_eq!(*cues.lock().unwrap(), [Cue::Start]);
-    }
-
     /// A press that turns out a shortcut lets go of the microphone still
     /// starting, without waiting for it.
     #[test]
     fn a_shortcut_lets_go_of_the_microphone_still_starting() {
         let slow = Slow::new(OPENING, false);
-        let (mut s, _) = slowly(&slow, true);
+        let (mut s, _) = slowly(&slow);
         let asked = Instant::now();
         let t = Instant::now();
         s.key(KeyEvent::Down, t);
@@ -3507,24 +3453,22 @@ pub(crate) mod tests {
     }
 
     /// A microphone that cannot start ends the dictation as one that
-    /// fails at once does, wherever it fails: the error said, nothing
-    /// typed, and the key free for the next.
+    /// fails at once does: the error said, nothing typed, and the key
+    /// free for the next.
     #[test]
     fn a_microphone_that_cannot_start_ends_the_dictation() {
-        for first in [true, false] {
-            let slow = Slow::new(Duration::from_millis(20), true);
-            let (mut s, _) = slowly(&slow, first);
-            let t = Instant::now();
-            s.key(KeyEvent::Down, t);
-            s.key(KeyEvent::Up, t + Duration::from_millis(60));
-            std::thread::sleep(Duration::from_millis(30));
-            ticks(&mut s, 2);
-            assert!(s.current.is_none(), "first {first}");
-            assert!(!s.trigger.recording(), "first {first}");
-            assert!(!s.recording.load(Ordering::SeqCst), "first {first}");
-            let e = last_error(&s);
-            assert!(e.contains("no default input device"), "{e}");
-        }
+        let slow = Slow::new(Duration::from_millis(20), true);
+        let (mut s, _) = slowly(&slow);
+        let t = Instant::now();
+        s.key(KeyEvent::Down, t);
+        s.key(KeyEvent::Up, t + Duration::from_millis(60));
+        std::thread::sleep(Duration::from_millis(30));
+        ticks(&mut s, 2);
+        assert!(s.current.is_none());
+        assert!(!s.trigger.recording());
+        assert!(!s.recording.load(Ordering::SeqCst));
+        let e = last_error(&s);
+        assert!(e.contains("no default input device"), "{e}");
     }
 
     /// Live mode turned on by a double tap whose microphone cannot start
@@ -3532,7 +3476,7 @@ pub(crate) mod tests {
     #[test]
     fn live_mode_ends_as_its_microphone_cannot_start() {
         let slow = Slow::new(Duration::from_millis(20), true);
-        let (mut s, cues) = slowly(&slow, true);
+        let (mut s, cues) = slowly(&slow);
         let t = Instant::now();
         for (down, up) in [(0, 60), (120, 180)] {
             s.key(KeyEvent::Down, t + Duration::from_millis(down));
@@ -3719,9 +3663,7 @@ pub(crate) mod tests {
     }
 
     /// A pause spoken on after is logged with how long it lasted and what
-    /// it was judged, and none of the words. Heard in any language, as its
-    /// step is the same on every system: at English's elsewhere than a Mac
-    /// the pause would be the words' by its end, and none come after it.
+    /// it was judged, and none of the words.
     #[test]
     fn a_pause_a_turn_went_on_after_is_logged() {
         let (room, typed, say) = (OpenMic::default(), Typed::default(), Say::default());
@@ -3729,7 +3671,6 @@ pub(crate) mod tests {
         let engine = withholding(vec!["Change the port"], " to 9663.");
         let mut s =
             live(engine, &room, &typed, &System::default(), &say).judging(Box::new(|_| Some(0.2)));
-        s.config.language = Language::Any;
         turn_live(&mut s, Some(true)).unwrap();
         crate::keep_every_line();
         let log = Log::default();
@@ -4246,8 +4187,8 @@ pub(crate) mod tests {
         assert!(typed.typed_in.lock().unwrap().ends_with(&[Some(5); 2]));
     }
 
-    /// The same begun with none open, and where the system tells no window
-    /// at all, as Wayland: nothing says it is an app allowed.
+    /// The same begun with none open, and where the output tells no window
+    /// at all: nothing says it is an app allowed.
     #[test]
     fn live_mode_begun_with_no_app_allowed_open_types_nothing() {
         for apps in [&[(2, SAFARI)][..], &[]] {
@@ -4499,7 +4440,7 @@ pub(crate) mod tests {
         // Its word came on its first take; the words' pause, then the
         // tail, which the noise grows to its longest.
         let after = Duration::from_millis(80) * took as u32;
-        let words = turn::heard_out(engine::step(Config::default().language));
+        let words = turn::heard_out(engine::step());
         let at = words.max(turn::FINISHED + live::GRACE) + tail::LONGEST;
         assert!(
             after >= at && after < at + Duration::from_millis(240),
@@ -4914,10 +4855,10 @@ pub(crate) mod tests {
         assert_eq!(s.hear(Box::new(client.clone()), 1), Ok(()));
         s.tick();
         assert_eq!(typed_now(&client), "Hello");
-        quiet_for(&mut s, english());
+        quiet_for(&mut s, engine::step());
         s.tick();
         assert_eq!(typed_now(&client), "Hello", "a step is no pause");
-        quiet_for(&mut s, english() + SETTLE);
+        quiet_for(&mut s, engine::step() + SETTLE);
         s.tick();
         assert_eq!(typed_now(&client), "Hello wor");
         s.tick();
@@ -4925,30 +4866,6 @@ pub(crate) mod tests {
         s.client_done(1);
         past_the_tail(&mut s);
         assert_eq!(typed_now(&client), "Hello world and ");
-    }
-
-    /// Any language waits out its recogniser's step, which is longer
-    /// than English's where Unified hears English.
-    #[test]
-    fn any_language_waits_out_its_own_step() {
-        let config = Config {
-            sounds: false,
-            history: false,
-            language: Language::Any,
-            ..Config::default()
-        };
-        let mut s = with_config(vec!["Hello world", "", ""], &Typed::default(), config);
-        let client = Typed::default();
-        assert_eq!(s.hear(Box::new(client.clone()), 1), Ok(()));
-        s.tick();
-        let any = engine::step(Language::Any);
-        assert!(any >= english());
-        quiet_for(&mut s, any);
-        s.tick();
-        assert_eq!(typed_now(&client), "Hello");
-        quiet_for(&mut s, any + SETTLE);
-        s.tick();
-        assert_eq!(typed_now(&client), "Hello world");
     }
 
     /// A dictation that is typed has all its words when it is: a pause
@@ -4964,7 +4881,7 @@ pub(crate) mod tests {
         s.files.vocabulary = vocabulary;
         press(&mut s, Duration::from_millis(100));
         s.tick();
-        quiet_for(&mut s, english() + SETTLE);
+        quiet_for(&mut s, engine::step() + SETTLE);
         s.tick();
         s.tick();
         press(&mut s, Duration::from_millis(50));
@@ -5206,7 +5123,7 @@ pub(crate) mod tests {
     }
 
     /// With none of them open, it is kept, and never typed into the app in
-    /// front, nor where the system tells no window at all, as Wayland.
+    /// front, nor where the system tells no window at all.
     #[test]
     fn a_dictation_with_no_app_listed_open_is_kept() {
         for apps in [&[(2, SAFARI)][..], &[]] {
@@ -6646,8 +6563,8 @@ pub(crate) mod tests {
         }
     }
 
-    /// On the room alone the recogniser may hear a word, as Unified hears
-    /// "Okay." or "Yeah.": nothing of it is typed, kept or heard again.
+    /// On the room alone the recogniser may hear a word, "Okay." or
+    /// "Yeah.": nothing of it is typed, kept or heard again.
     #[test]
     fn a_dictation_that_heard_no_speech_types_nothing() {
         let dir = tempfile::tempdir().unwrap();

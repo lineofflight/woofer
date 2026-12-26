@@ -13,25 +13,6 @@ use std::ops::Range;
 use std::path::Path;
 use toml_edit::{DocumentMut, Item, Table, TableLike};
 
-/// The system woofer runs on, which decides the words that name it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Os {
-    Mac,
-    Linux,
-    Windows,
-}
-
-impl Os {
-    /// The one this build is for.
-    pub const HERE: Os = if cfg!(windows) {
-        Os::Windows
-    } else if cfg!(target_os = "linux") {
-        Os::Linux
-    } else {
-        Os::Mac
-    };
-}
-
 /// What a setting holds, and so how it is parsed and shown.
 #[derive(Debug, Clone, Copy)]
 pub enum Kind {
@@ -67,7 +48,7 @@ impl fmt::Display for Value {
 pub struct Setting {
     pub key: &'static str,
     pub label: &'static str,
-    help: fn(Os) -> &'static str,
+    help: &'static str,
     pub kind: Kind,
     /// Whether a project entry may set it. If not, it is user-wide.
     pub per_project: bool,
@@ -79,7 +60,7 @@ pub struct Setting {
 pub static VOICE: Setting = Setting {
     key: "voice",
     label: "Voice",
-    help: |_| "The voice that speaks agents' replies, in every language.",
+    help: "The voice that speaks agents' replies, in every language.",
     kind: Kind::Voice,
     per_project: true,
     of: |s| Value::Voice(s.voice),
@@ -94,10 +75,7 @@ pub static VOICE: Setting = Setting {
 pub static VOLUME: Setting = Setting {
     key: "volume",
     label: "Volume",
-    help: |os| match os {
-        Os::Mac => "How loud the voice speaks, under your Mac's own volume.",
-        Os::Linux | Os::Windows => "How loud the voice speaks, under your computer's own volume.",
-    },
+    help: "How loud the voice speaks, under your Mac's own volume.",
     kind: Kind::Number {
         min: MIN_VOLUME,
         max: MAX_VOLUME,
@@ -116,7 +94,7 @@ pub static VOLUME: Setting = Setting {
 pub static QUIET_HOURS: Setting = Setting {
     key: "quiet_hours",
     label: "Quiet hours",
-    help: |_| "Hours when agents are muted, every day.",
+    help: "Hours when agents are muted, every day.",
     kind: Kind::Hours,
     per_project: false,
     of: |s| Value::Hours(s.quiet_hours),
@@ -137,9 +115,9 @@ pub fn find(key: &str) -> Option<&'static Setting> {
 }
 
 impl Setting {
-    /// One line, shown under the list or picker, in the words of `os`.
-    pub fn help(&self, os: Os) -> &'static str {
-        (self.help)(os)
+    /// One line, shown under the list or picker.
+    pub fn help(&self) -> &'static str {
+        self.help
     }
 
     /// Its value in `settings`.
@@ -381,15 +359,14 @@ fn unset_entry(path: &Path, table: &str, name: &str, key: &str) -> Result<()> {
 /// target's permissions. A missing file and its directory are created.
 fn edit(path: &Path, change: impl FnOnce(&mut DocumentMut) -> Result<bool>) -> Result<()> {
     let target = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    // As a person writes it: on Windows the real path starts `\\?\`.
-    let shown = crate::config::plain(&target).display().to_string();
+    let shown = target.display().to_string();
     let text = match crate::config::read_text(&target) {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(e) => return Err(e).with_context(|| format!("cannot read {shown}")),
     };
     let mut doc: DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| {
-        let why = crate::config::invalid(&text, e.span(), e.message());
+        let why = invalid(&text, e.span(), e.message());
         anyhow!("{shown}: {why}")
     })?;
     if !change(&mut doc).map_err(|e| anyhow!("{shown}: {e}"))? {
@@ -398,8 +375,7 @@ fn edit(path: &Path, change: impl FnOnce(&mut DocumentMut) -> Result<bool>) -> R
     let dir = target
         .parent()
         .context("the config file has no directory")?;
-    std::fs::create_dir_all(dir)
-        .with_context(|| format!("cannot create {}", crate::config::plain(dir).display()))?;
+    std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
     let name = target.file_name().context("the config file has no name")?;
     let temp = dir.join(format!(
         ".{}.{}.tmp",
@@ -407,7 +383,7 @@ fn edit(path: &Path, change: impl FnOnce(&mut DocumentMut) -> Result<bool>) -> R
         std::process::id()
     ));
     let written = std::fs::write(&temp, doc.to_string())
-        .with_context(|| format!("cannot write {}", crate::config::plain(&temp).display()))
+        .with_context(|| format!("cannot write {}", temp.display()))
         .and_then(|()| match std::fs::metadata(&target) {
             Ok(meta) => Ok(std::fs::set_permissions(&temp, meta.permissions())?),
             Err(_) => Ok(()),
@@ -567,7 +543,6 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "volume = \n");
     }
 
-    #[cfg(unix)]
     #[test]
     fn saving_through_a_symlink_writes_its_target_and_keeps_permissions() {
         use std::os::unix::fs::PermissionsExt;
@@ -625,7 +600,7 @@ mod tests {
 
     #[test]
     fn saving_in_a_new_project_adds_only_its_entry() {
-        // As `config::tilde` writes it on a Mac; on Windows that has `\`.
+        // As `config::tilde` writes it.
         let dir = "~/code/website";
         assert_eq!(
             saved_in(
@@ -903,26 +878,5 @@ mod tests {
             scoped,
             [("voice", true), ("volume", false), ("quiet_hours", false)]
         );
-    }
-
-    #[test]
-    fn help_speaks_of_the_system_it_is_read_on() {
-        assert_eq!(
-            VOLUME.help(Os::Mac),
-            "How loud the voice speaks, under your Mac's own volume."
-        );
-        for os in [Os::Linux, Os::Windows] {
-            assert_eq!(
-                VOLUME.help(os),
-                "How loud the voice speaks, under your computer's own volume."
-            );
-            for setting in SETTINGS {
-                let help = setting.help(os);
-                assert!(!help.contains("Mac"), "{os:?}: {help}");
-                if !std::ptr::eq(setting, &VOLUME) {
-                    assert_eq!(help, setting.help(Os::Mac), "{}", setting.key);
-                }
-            }
-        }
     }
 }

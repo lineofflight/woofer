@@ -76,7 +76,6 @@ impl Secure {
         self.lock().clone()
     }
 
-    #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
     pub(crate) fn set(&self, held: Option<Held>) {
         *self.lock() = held;
     }
@@ -86,8 +85,7 @@ impl Secure {
     }
 }
 
-/// Watches secure input on a thread of its own until dropped, where the
-/// system has it, a Mac; elsewhere it never lasts.
+/// Watches secure input on a thread of its own until dropped.
 pub struct Watch {
     secure: Secure,
     stop: Arc<AtomicBool>,
@@ -99,7 +97,6 @@ impl Watch {
             secure: Secure::default(),
             stop: Arc::default(),
         };
-        #[cfg(target_os = "macos")]
         {
             let (secure, stop) = (watch.secure.clone(), watch.stop.clone());
             std::thread::Builder::new()
@@ -123,7 +120,6 @@ impl Drop for Watch {
 
 /// The app bundle `program` belongs to: the outermost around it, as a
 /// helper inside an app is that app's.
-#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
 fn app_of(program: &Path) -> Option<&Path> {
     program
         .ancestors()
@@ -133,7 +129,6 @@ fn app_of(program: &Path) -> Option<&Path> {
 
 /// Of the console's sessions, as (user, holder) where each says, the
 /// holder in `uid`'s, else in any.
-#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
 fn pick(sessions: &[(Option<u32>, Option<i32>)], uid: u32) -> Option<i32> {
     let mine = sessions
         .iter()
@@ -142,7 +137,6 @@ fn pick(sessions: &[(Option<u32>, Option<i32>)], uid: u32) -> Option<i32> {
         .and_then(|&(_, pid)| pid)
 }
 
-#[cfg(target_os = "macos")]
 pub(crate) mod mac {
     use super::{EVERY, Held, Hold, Secure, app_of, pick};
     use core_foundation::array::CFArray;
@@ -371,7 +365,6 @@ mod tests {
 
     /// This Mac's console sessions read, each with its user.
     #[test]
-    #[cfg(target_os = "macos")]
     fn the_console_sessions_are_read() {
         let sessions = mac::sessions().expect("no console users");
         assert!(
@@ -382,7 +375,6 @@ mod tests {
 
     /// An app is named as its bundle names itself.
     #[test]
-    #[cfg(target_os = "macos")]
     fn an_app_is_named_as_its_bundle_says() {
         let terminal = Path::new("/System/Applications/Utilities/Terminal.app");
         assert_eq!(mac::bundle_name(terminal).as_deref(), Some("Terminal"));
@@ -396,7 +388,6 @@ mod tests {
     /// the user's woofer's included.
     #[test]
     #[ignore]
-    #[cfg(target_os = "macos")]
     fn secure_input_held_here_is_found_held() {
         #[link(name = "Carbon", kind = "framework")]
         unsafe extern "C" {

@@ -24,8 +24,7 @@ fn main() -> anyhow::Result<()> {
         let _ = TcpStream::connect(to)?.read(&mut [0]);
         return Ok(());
     }
-    // On Windows, at this level, `app` logs each window it weighs, and
-    // `peer_pid` when a process started and when its connection began.
+    // Everything say logs on the way.
     tracing_subscriber::fmt()
         .with_max_level(tracing::Level::TRACE)
         .with_writer(std::io::stderr)
@@ -70,8 +69,6 @@ fn climb(procs: &Procs, mut pid: Pid) {
             "  {pid} {}: started {:?}, app {app:?}",
             proc.name, proc.started
         );
-        #[cfg(windows)]
-        println!("    image {:?}", agents::os::app_id(pid));
         if proc.ppid <= 1 {
             break;
         }

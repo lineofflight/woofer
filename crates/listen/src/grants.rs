@@ -1,13 +1,12 @@
 //! What macOS grants listen before it can run: Accessibility, to watch
 //! the key and to type, and the Microphone. The daemon checks both
 //! without asking whenever listen is to turn on, and asks only when `woofer
-//! listen on` tells it to; elsewhere there is nothing to grant.
+//! listen on` tells it to.
 //!
 //! A process keeps the grants it had when it started, so one given since
 //! shows only in a fresh process: woofer's own binary, run with `TRUSTED`,
 //! which prints both.
 
-#[cfg(target_os = "macos")]
 mod macos;
 
 use crate::part;
@@ -77,13 +76,12 @@ pub struct Needs {
 }
 
 impl Needs {
-    /// On a Mac, Accessibility unless listen neither watches the key nor
-    /// types, and the Microphone unless it hears a file; off it, nothing.
+    /// Accessibility unless listen neither watches the key nor types, and
+    /// the Microphone unless it hears a file.
     pub fn of(options: &part::Options) -> Needs {
-        let mac = cfg!(target_os = "macos");
         Needs {
-            accessibility: mac && !(options.no_keys && options.output.is_some()),
-            microphone: mac && options.input.is_none(),
+            accessibility: !(options.no_keys && options.output.is_some()),
+            microphone: options.input.is_none(),
         }
     }
 }
@@ -109,43 +107,18 @@ pub trait Granter: Send + Sync {
     fn ask_accessibility(&self);
 }
 
-/// This system's granter: macOS's own on a Mac, else one that grants
-/// everything and asks nothing.
+/// This system's granter: macOS's own.
 pub fn system() -> Box<dyn Granter> {
-    #[cfg(target_os = "macos")]
-    return Box::new(macos::System);
-    #[cfg(not(target_os = "macos"))]
-    return Box::new(Granted);
-}
-
-/// Nothing to grant, as off the Mac.
-#[cfg(not(target_os = "macos"))]
-struct Granted;
-
-#[cfg(not(target_os = "macos"))]
-impl Granter for Granted {
-    fn check(&self) -> Grants {
-        Grants::BOTH
-    }
-
-    fn fresh(&self) -> anyhow::Result<Grants> {
-        Ok(Grants::BOTH)
-    }
-
-    fn ask_microphone(&self) {}
-
-    fn ask_accessibility(&self) {}
+    Box::new(macos::System)
 }
 
 /// How long the fresh process has to answer, which it does in tens of
 /// milliseconds.
-#[cfg(target_os = "macos")]
 const FRESH: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// The grants as this program, started again with `TRUSTED`, finds them:
 /// a child of woofer answers for woofer, as macOS counts the app that
 /// started it.
-#[cfg(target_os = "macos")]
 fn fresh() -> anyhow::Result<Grants> {
     let mut command = std::process::Command::new(std::env::current_exe()?);
     command.arg(TRUSTED);
@@ -154,7 +127,6 @@ fn fresh() -> anyhow::Result<Grants> {
 
 /// The grants `command` prints, exiting 0 within `limit`: any other end,
 /// no start, or no end in time, when it is killed, is an error.
-#[cfg(any(target_os = "macos", all(unix, test)))]
 fn answered(
     mut command: std::process::Command,
     limit: std::time::Duration,
@@ -317,21 +289,20 @@ mod tests {
             accessibility,
             microphone,
         };
-        let mac = cfg!(target_os = "macos");
         // The key watched, or words typed into apps: Accessibility.
         assert_eq!(
             Needs::of(&options(false, false, false)),
-            needs(mac, mac),
+            needs(true, true),
             "a plain run"
         );
-        assert_eq!(Needs::of(&options(true, false, false)), needs(mac, mac));
-        assert_eq!(Needs::of(&options(false, true, false)), needs(mac, mac));
+        assert_eq!(Needs::of(&options(true, false, false)), needs(true, true));
+        assert_eq!(Needs::of(&options(false, true, false)), needs(true, true));
         assert_eq!(
             Needs::of(&options(true, true, true)),
             needs(false, false),
             "the end-to-end tests' run"
         );
-        assert_eq!(Needs::of(&options(false, false, true)), needs(mac, false));
+        assert_eq!(Needs::of(&options(false, false, true)), needs(true, false));
     }
 
     #[test]
@@ -373,7 +344,6 @@ mod tests {
     /// The answer is the grants the child prints as it exits 0; anything
     /// else, as a child that cannot be run or one that takes too long,
     /// which is killed, is an error.
-    #[cfg(unix)]
     #[test]
     fn a_fresh_process_answers_with_the_grants_it_prints_in_time() {
         use std::time::{Duration, Instant};

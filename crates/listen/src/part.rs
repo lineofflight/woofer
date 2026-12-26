@@ -6,7 +6,6 @@
 use crate::audio::{Capturer, File, Mic, speakers};
 use crate::config::{Config, Key};
 use crate::engine::{self, Recognizer, SAMPLE_RATE};
-use crate::fix;
 use crate::history;
 use crate::keys::{self, KeyEvent, Listener};
 use crate::learn::{self, Learner};
@@ -14,10 +13,10 @@ use crate::output::{self, Capture, Output};
 use crate::secure::{Secure, Watch};
 use crate::session::{Event, Files, Hush, Refusal, Session, Status, Voice};
 use anyhow::{Context, Result, anyhow, bail};
+use common::Changed;
 use common::Feeds;
 use common::spoken::Spoken;
 use common::words::Words;
-use common::{Changed, Os};
 use std::any::Any;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
@@ -47,7 +46,6 @@ pub struct Options {
 
 /// Smart Turn, where it runs and its model is in `models`, warmed up:
 /// a tapped dictation whose voice sounds finished ends sooner (`turn`).
-#[cfg(target_os = "macos")]
 fn voice(models: &Path) -> Option<Voice> {
     let started = Instant::now();
     let mut model = match crate::smart_turn::SmartTurn::load(models)
@@ -78,11 +76,6 @@ fn voice(models: &Path) -> Option<Voice> {
     }))
 }
 
-#[cfg(not(target_os = "macos"))]
-fn voice(_: &Path) -> Option<Voice> {
-    None
-}
-
 /// listen, running dictations until `off`.
 pub struct Listen {
     events: Sender<Event>,
@@ -101,7 +94,7 @@ pub struct Listen {
 impl Listen {
     /// Loads and warms up the recogniser, which takes seconds, so the
     /// caller runs it off its async threads, with the offline encoder
-    /// where this system hears dictations again (`fix::offered`); then
+    /// that hears dictations again (`crate::fix`); then
     /// opens the microphone or `options.input`, the keyboard or
     /// `options.output`, and is on, learning projects' vocabulary with
     /// the system's model (`learn::system`). With `config.history` off, the
@@ -122,7 +115,7 @@ impl Listen {
         feeds: Feeds,
     ) -> Result<Listen> {
         let started = Instant::now();
-        let mut engine = engine::load(config.language, models, fix::offered(Os::HERE))?;
+        let mut engine = engine::load(models, true)?;
         // The first pass through a model compiles it; do that now, not on
         // the first word, nor, for the offline encoder, as the first
         // dictation ends.
@@ -225,7 +218,7 @@ impl Listen {
     ) -> Result<Listen> {
         let status = Arc::new(Mutex::new(Status {
             engine: engine.name().to_string(),
-            key: keys::named(config.key, keys::OWN),
+            key: config.key.name().to_string(),
             ..Status::default()
         }));
         let recording = Arc::new(AtomicBool::new(false));
@@ -428,7 +421,7 @@ fn watch(
         })?;
     match keys::listen(key, recording, touched, tx) {
         Ok(tap) => {
-            tracing::info!("dictation ready: {}", keys::named(key, keys::OWN));
+            tracing::info!("dictation ready: {}", key.name());
             Ok(Some(tap))
         }
         Err(e) => {
@@ -562,7 +555,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg(target_os = "macos")]
     fn off_waits_for_the_volume_to_come_back_up() {
         use speakers::RAISING;
         let dir = tempfile::tempdir().unwrap();

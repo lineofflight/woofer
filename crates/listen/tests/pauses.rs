@@ -1,14 +1,12 @@
 //! Long pauses: speech, a pause of room noise, and more speech, heard 80
-//! ms at a time through both recognisers, as listen hears them, the pause
-//! cut short, and whole. Whole, past about 5 s, Parakeet Unified drops the
-//! first word or so after it, and v3 now and then past 14. Needs both
-//! models, so ignored: `cargo test --release -p listen --test pauses --
-//! --ignored`.
+//! ms at a time through the recogniser, as listen hears them, the pause
+//! cut short, and whole. Whole, a recogniser may drop the first word or
+//! so after a long one. Needs the model, so ignored: `cargo test
+//! --release -p listen --test pauses -- --ignored`.
 
 mod wer;
 
 use common::paths;
-use listen::config::Language;
 use listen::engine::{self, Recognizer, SAMPLE_RATE};
 use listen::pauses::Pauses;
 use std::path::PathBuf;
@@ -95,31 +93,29 @@ fn wrong(engine: &mut dyn Recognizer, seconds: f32, db: f32) -> usize {
 }
 
 #[test]
-#[ignore = "needs both models"]
+#[ignore = "needs the model"]
 fn no_word_is_lost_after_a_long_pause() {
     let words: usize = PAIRS
         .iter()
         .map(|(a, b)| wer::words(&format!("{} {}", said(a), said(b))).len())
         .sum();
     let pauses = [3.0, 6.0, 10.0, 14.0, 30.0];
-    for language in [Language::English, Language::Any] {
-        let load = || engine::load(language, &paths::cache_dir(), false).unwrap();
-        for db in [-60.0, -50.0] {
-            let mut whole = load();
-            let lost: Vec<usize> = pauses
-                .iter()
-                .map(|&seconds| wrong(whole.as_mut(), seconds, db))
-                .collect();
-            drop(whole);
-            let mut cut = Pauses::new(load());
-            let before = wrong(&mut cut, 0.9, db);
-            for (seconds, lost) in pauses.into_iter().zip(lost) {
-                let cut_wrong = wrong(&mut cut, seconds, db);
-                println!(
-                    "{language:?}, {db} dB, a pause of {seconds} s: of {words} words, {lost} wrong whole, {cut_wrong} cut short, {before} after 0.9 s"
-                );
-                assert!(cut_wrong <= before, "{language:?}, {db} dB, {seconds} s");
-            }
+    let load = || engine::load(&paths::cache_dir(), false).unwrap();
+    for db in [-60.0, -50.0] {
+        let mut whole = load();
+        let lost: Vec<usize> = pauses
+            .iter()
+            .map(|&seconds| wrong(whole.as_mut(), seconds, db))
+            .collect();
+        drop(whole);
+        let mut cut = Pauses::new(load());
+        let before = wrong(&mut cut, 0.9, db);
+        for (seconds, lost) in pauses.into_iter().zip(lost) {
+            let cut_wrong = wrong(&mut cut, seconds, db);
+            println!(
+                "{db} dB, a pause of {seconds} s: of {words} words, {lost} wrong whole, {cut_wrong} cut short, {before} after 0.9 s"
+            );
+            assert!(cut_wrong <= before, "{db} dB, {seconds} s");
         }
     }
 }

@@ -31,7 +31,6 @@ pub fn save(path: &Path, setting: &Setting) -> Result<()> {
         .with_context(|| format!("`{TABLE}` in {} is not a table", path.display()))?;
     match setting {
         Setting::Key(k) => set(table, "key", value(k.name())),
-        Setting::Language(l) => set(table, "language", value(l.name())),
         Setting::Sounds(on) => set(table, "sounds", value(*on)),
         Setting::BackgroundVolume(percent) => {
             // Dotted under `[dictation]` unless the file gives it a table.
@@ -92,7 +91,7 @@ pub fn mapped(code: KeyCode, modifiers: KeyModifiers) -> Option<Key> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::{Config, Key as Hotkey, Language};
+    use crate::config::{Config, Key as Hotkey};
 
     #[test]
     fn saving_creates_the_file_and_directory() {
@@ -136,24 +135,12 @@ mod tests {
     }
 
     #[test]
-    fn the_language_is_saved_by_its_name() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("config.toml");
-        save(&path, &Setting::Language(Language::Any)).unwrap();
-        assert_eq!(
-            std::fs::read_to_string(&path).unwrap(),
-            "[dictation]\nlanguage = \"any\"\n"
-        );
-        assert_eq!(Config::load(&path).0.language, Language::Any);
-    }
-
-    #[test]
     fn saving_keeps_comments_and_other_lines() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.toml");
         std::fs::write(
             &path,
-            "[dictation]\n# my keys\nkey = \"fn\" # hold it\nengine = \"onnx\"\nsounds = true\n",
+            "[dictation]\n# my keys\nkey = \"fn\" # hold it\nengine = \"other\"\nsounds = true\n",
         )
         .unwrap();
         save(&path, &Setting::Key(Hotkey::RightShift)).unwrap();
@@ -161,7 +148,7 @@ mod tests {
         save(&path, &Setting::Vocabulary(true)).unwrap();
         assert_eq!(
             std::fs::read_to_string(&path).unwrap(),
-            "[dictation]\n# my keys\nkey = \"right-shift\" # hold it\nengine = \"onnx\"\nsounds = true\nhistory = false\nlearn_vocabulary = true\n"
+            "[dictation]\n# my keys\nkey = \"right-shift\" # hold it\nengine = \"other\"\nsounds = true\nhistory = false\nlearn_vocabulary = true\n"
         );
         assert!(!Config::load(&path).0.history);
         assert!(Config::load(&path).0.learn_vocabulary);

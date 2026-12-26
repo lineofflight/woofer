@@ -140,8 +140,8 @@ impl Request {
     }
 }
 
-/// Why `record` is refused on a Mac without the Microphone, and why
-/// `woofer clone` will not count down there.
+/// Why `record` is refused without the Microphone, and why `woofer
+/// clone` will not count down.
 pub const NO_MICROPHONE: &str = "woofer has no Microphone grant; `woofer dictation on` asks for it";
 
 /// Why `on say` and `off say` are refused.
@@ -180,7 +180,7 @@ pub struct DaemonStatus {
     pub say: PartStatus,
     #[serde(rename = "dictation")]
     pub listen: PartStatus,
-    /// listen's grants, as checked for this answer: on a Mac only.
+    /// listen's grants, as checked for this answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grants: Option<Grants>,
 }
@@ -610,9 +610,8 @@ mod tests {
         );
     }
 
-    /// On a Mac the status carries listen's grants; elsewhere it has none.
     #[test]
-    fn a_status_carries_the_grants_only_where_there_are_some() {
+    fn a_status_carries_the_grants() {
         let status = DaemonStatus {
             version: "0.1.0".into(),
             pid: 4242,

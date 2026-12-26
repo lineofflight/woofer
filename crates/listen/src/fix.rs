@@ -1,8 +1,8 @@
 //! A dictation heard twice. As it streams, each word is heard with a
 //! second or so of what follows it; once it ends, it is heard again
-//! whole, every word with all the others in view. On a Mac Parakeet
-//! Ultra hears it so, in any language, and that hearing is typed in
-//! place of the stream (`Recognizer::reread`).
+//! whole, every word with all the others in view. Parakeet Ultra hears
+//! it so, in any language, and that hearing is typed in place of the
+//! stream (`Recognizer::reread`).
 //!
 //! A sentence said over two dictations is heard on its own each time: the
 //! first ends with a full stop and the second starts with a capital.
@@ -12,16 +12,6 @@
 //! (`join`).
 
 use crate::vocabulary::normalise;
-use common::Os;
-
-/// Whether dictations are heard again on `os`: on a Mac, whose Parakeet
-/// Ultra hears a dictation whole as it ends, and whose key tap sees every
-/// key and click that could move the cursor from where the last
-/// dictation ended, for the join.
-pub fn offered(os: Os) -> bool {
-    os == Os::Mac
-}
-
 /// How a dictation is typed after the one before it, which ends at the
 /// cursor, where the two are one sentence: the last `erase` characters
 /// of the one before taken back, and `text` typed there.
@@ -309,12 +299,5 @@ mod tests {
             join("in the café. ", "Écoute ", "in the café", " écoute"),
             joined(2, " écoute ")
         );
-    }
-
-    #[test]
-    fn only_a_mac_hears_dictations_again() {
-        assert!(offered(Os::Mac));
-        assert!(!offered(Os::Linux));
-        assert!(!offered(Os::Windows));
     }
 }

@@ -73,13 +73,11 @@ fn write_private(path: &Path, text: &str) -> Result<()> {
     let dir = path.parent().context("the history file has no directory")?;
     let mut builder = std::fs::DirBuilder::new();
     builder.recursive(true);
-    #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
     builder.create(dir)?;
     let part = path.with_extension("part");
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     std::io::Write::write_all(&mut options.open(&part)?, text.as_bytes())?;
     std::fs::rename(&part, path)?;
@@ -105,39 +103,15 @@ pub fn ago(at: u64, now: u64) -> String {
 pub fn copy(text: &str) -> Result<()> {
     use std::io::Write as _;
     use std::process::{Command, Stdio};
-    #[cfg(target_os = "macos")]
-    let (candidates, input): (&[(&str, &[&str])], Vec<u8>) =
-        (&[("pbcopy", &[])], text.as_bytes().to_vec());
-    #[cfg(target_os = "linux")]
-    let (candidates, input): (&[(&str, &[&str])], Vec<u8>) = (
-        &[("wl-copy", &[]), ("xclip", &["-selection", "clipboard"])],
-        text.as_bytes().to_vec(),
-    );
-    // clip reads UTF-16 when the text starts with its byte order mark.
-    #[cfg(windows)]
-    let (candidates, input): (&[(&str, &[&str])], Vec<u8>) = (
-        &[("clip", &[])],
-        [0xFF, 0xFE]
-            .into_iter()
-            .chain(text.encode_utf16().flat_map(u16::to_le_bytes))
-            .collect(),
-    );
-    for (program, args) in candidates {
-        let Ok(mut child) = Command::new(program)
-            .args(*args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-        else {
-            continue;
-        };
-        child.stdin.take().unwrap().write_all(&input)?;
-        if child.wait()?.success() {
-            return Ok(());
-        }
-    }
-    anyhow::bail!("no clipboard command worked")
+    let mut child = Command::new("pbcopy")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .context("cannot run pbcopy")?;
+    child.stdin.take().unwrap().write_all(text.as_bytes())?;
+    anyhow::ensure!(child.wait()?.success(), "pbcopy failed");
+    Ok(())
 }
 
 #[cfg(test)]
@@ -165,7 +139,6 @@ mod tests {
         assert_eq!(load(&path)[0].text, "one two three");
     }
 
-    #[cfg(unix)]
     #[test]
     fn only_you_can_read_it() {
         use std::os::unix::fs::PermissionsExt;

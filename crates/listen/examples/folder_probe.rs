@@ -16,15 +16,8 @@ use std::time::{Duration, Instant};
 
 /// Whether a program may be run: Herdr's own, by its signature, as
 /// dictation checks it.
-#[cfg(target_os = "macos")]
 fn trusted(program: &std::path::Path) -> bool {
     focus::signed::herdr(program)
-}
-
-/// Off the Mac nothing says whose a program is, so none is run.
-#[cfg(not(target_os = "macos"))]
-fn trusted(_: &std::path::Path) -> bool {
-    false
 }
 
 fn main() -> anyhow::Result<()> {

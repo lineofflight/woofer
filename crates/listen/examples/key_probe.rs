@@ -14,7 +14,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::mpsc::channel;
 
-#[cfg(target_os = "macos")]
 #[link(name = "Carbon", kind = "framework")]
 unsafe extern "C" {
     fn EnableSecureEventInput() -> i32;
@@ -33,7 +32,6 @@ fn main() -> anyhow::Result<()> {
     let touched = Arc::new(AtomicU64::new(0));
     let _listener = keys::listen(key, Arc::new(AtomicBool::new(true)), touched, tx)?;
     if secure {
-        #[cfg(target_os = "macos")]
         // SAFETY: takes nothing; macOS lets it go as the process ends.
         unsafe {
             EnableSecureEventInput();

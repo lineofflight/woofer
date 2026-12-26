@@ -21,20 +21,15 @@ const HARD: [&str; 10] = [
     "Do you want me to roll back the migration, or leave it until tomorrow?",
 ];
 
-/// The rates last measured through Core ML, and first through ONNX on
-/// Linux, the mean of two runs each. Most of what is missed: "Done. The
-/// tests pass." heard as passed, docs as docks, cache as cash, a The that
-/// starts a sentence dropped, Kubernetes 1.31 read as one point thirty
-/// one, which the reader says digit by digit, and a percent sign dropped;
-/// through ONNX also build heard as bill.
+/// The rates last measured through Core ML, the mean of two runs each.
+/// Most of what is missed: "Done. The tests pass." heard as passed, docs
+/// as docks, cache as cash, a The that starts a sentence dropped,
+/// Kubernetes 1.31 read as one point thirty one, which the reader says
+/// digit by digit, and a percent sign dropped.
 const MAIN: Held = Held {
     coreml: 0.020624999999999998,
-    onnx: 0.01583333333333333,
 };
-const HARD_NOW: Held = Held {
-    coreml: 0.0325,
-    onnx: 0.03159722222222222,
-};
+const HARD_NOW: Held = Held { coreml: 0.0325 };
 
 #[test]
 fn numbers_count_as_the_speech_says_them() {

@@ -90,7 +90,7 @@ pub struct Decision {
     pub state: State,
 }
 
-/// What runs the model: Core ML on a Mac, ONNX Runtime elsewhere.
+/// What runs the model: Core ML (`coreml`).
 pub trait Backend: Send {
     /// How it runs, for the log.
     fn name(&self) -> &'static str;

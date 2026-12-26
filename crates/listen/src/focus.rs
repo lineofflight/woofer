@@ -317,7 +317,6 @@ pub mod herdr {
 }
 
 /// Whose a program is, by its signature, on a Mac.
-#[cfg(target_os = "macos")]
 pub mod signed {
     use core_foundation::base::{CFType, CFTypeRef, TCFType};
     use core_foundation::string::{CFString, CFStringRef};
@@ -614,7 +613,6 @@ mod tests {
 
     // Only a Mac's windows name a document, as a Unix path.
     #[test]
-    #[cfg(unix)]
     fn a_window_s_document_says_where_its_app_works() {
         let root = tempfile::tempdir().unwrap();
         let file = root.path().join("notes.md");
@@ -743,9 +741,7 @@ mod tests {
         assert_eq!(herdr::terminal("", &focused("sp2", "p4")), None);
     }
 
-    // Its folders are Unix paths, which are not absolute on Windows.
     #[test]
-    #[cfg(unix)]
     fn herdr_s_core_says_where_a_terminal_works() {
         let get = r#"{"address": "t4", "argv": ["claude", "--token", "secret"],
           "cwd": "/Users/me/code/woofer",
@@ -772,7 +768,6 @@ mod tests {
 
     /// Commands that stand in for Herdr's: each prints what `answers`
     /// holds for its first argument.
-    #[cfg(unix)]
     fn command(dir: &Path, name: &str, answers: &[(&str, &str)]) -> PathBuf {
         use std::os::unix::fs::PermissionsExt;
         let mut script = String::from("#!/bin/sh\ncase \"$1\" in\n");
@@ -789,7 +784,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg(unix)]
     fn herdr_is_asked_for_the_focused_terminal_s_folder() {
         let dir = tempfile::tempdir().unwrap();
         let app = command(dir.path(), "app", &[("status", STATUS), ("ls", LS)]);
@@ -819,7 +813,6 @@ mod tests {
     /// command it cannot trust to be Herdr's own is never run: these
     /// would hang until the deadline if they were.
     #[test]
-    #[cfg(unix)]
     fn a_command_that_is_not_herdr_s_own_is_never_run() {
         let dir = tempfile::tempdir().unwrap();
         let hung = command(dir.path(), "hung", &[]);
@@ -848,7 +841,6 @@ mod tests {
     /// A Herdr that does not answer is killed at the deadline, and the
     /// dictation goes on without a folder.
     #[test]
-    #[cfg(unix)]
     fn a_herdr_that_does_not_answer_is_given_up_on() {
         let dir = tempfile::tempdir().unwrap();
         let hung = command(dir.path(), "hung", &[]);

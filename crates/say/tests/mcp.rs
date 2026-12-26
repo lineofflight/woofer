@@ -54,7 +54,6 @@ async fn start_serving(
 /// Serves the user file at `file`, read again whenever it changes, as the
 /// daemon does, speaking through `tts` and taking `cwd` for where each
 /// agent works.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 async fn start_watching(
     tts: Arc<dyn Tts>,
     file: &std::path::Path,
@@ -352,7 +351,6 @@ async fn initialize_lists_speak_and_instructions() {
 /// What an agent says, as it sent it, leaves its unusual terms for the
 /// dictations that answer it; a `say` refused leaves none, nor does the
 /// user's own `/say`, which no agent said.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 #[tokio::test]
 async fn what_an_agent_says_leaves_its_terms() {
     let feeds = Feeds::default();
@@ -378,7 +376,6 @@ async fn what_an_agent_says_leaves_its_terms() {
 
 /// The character in the user file is what a session is told as it
 /// starts; one written since reaches the next session, not this one.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 #[tokio::test]
 async fn a_new_session_is_told_the_character_in_the_file() {
     let home = tempfile::tempdir().unwrap();
@@ -412,7 +409,6 @@ async fn a_new_session_is_told_the_character_in_the_file() {
 /// The test process is the agent, named "pi" over the MCP handshake. Pi
 /// shows its model one line of a server's instructions, so that line
 /// points at `guide`, which returns what other agents are given outright.
-#[cfg(any(target_os = "macos", windows))]
 #[tokio::test]
 async fn pi_is_pointed_at_a_guide_that_returns_the_instructions() {
     let (port, shutdown) = start().await;
@@ -445,7 +441,6 @@ async fn pi_is_pointed_at_a_guide_that_returns_the_instructions() {
 /// With `direct` exposure Pi declares a server's tools to its model and
 /// shows no line of its instructions, so there `say`'s description carries
 /// them, for Pi alone.
-#[cfg(any(target_os = "macos", windows))]
 #[tokio::test]
 async fn pi_reads_the_instructions_in_the_description_of_say() {
     let (port, shutdown) = start().await;
@@ -580,7 +575,6 @@ async fn speaking(port: u16) -> bool {
 /// The test process is its own MCP client, so it is traced through its
 /// socket and registered, before `initialize` is answered, under the client
 /// name rmcp sends.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 #[tokio::test]
 async fn a_connecting_client_registers_as_an_agent() {
     let (port, shutdown) = start().await;
@@ -601,7 +595,6 @@ async fn a_connecting_client_registers_as_an_agent() {
 
 /// The test process is the agent: speaking while its reply plays, and
 /// no longer once it has.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 #[tokio::test]
 async fn health_says_which_agent_is_speaking() {
     let (port, shutdown, speech) = start_with(Arc::new(SlowOutput)).await;
@@ -651,7 +644,6 @@ async fn labels(port: u16) -> Vec<(serde_json::Value, serde_json::Value)> {
 /// The test process is three agents: one with no label, and two that
 /// label themselves, as two agents on another machine do through one
 /// `ssh`. Each labelled one is named by its client, and speaks as itself.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 #[tokio::test]
 async fn a_label_makes_an_agent_of_its_own() {
     let (port, shutdown, speech) = start_with(Arc::new(SlowOutput)).await;
@@ -734,7 +726,6 @@ fn stateless(
 /// In the protocol without sessions the label comes with every request,
 /// and the client's name in its `_meta`. With no label, an agent is named
 /// as before.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 #[tokio::test]
 async fn a_label_is_read_without_a_session() {
     let (port, shutdown, speech) = start_with(Arc::new(SlowOutput)).await;
@@ -773,7 +764,6 @@ async fn a_label_is_read_without_a_session() {
 
 /// A request that carries a known agent's label is woofer hearing from it,
 /// which keeps an agent on another machine listed.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 #[tokio::test]
 async fn a_labelled_request_marks_its_agent_heard() {
     let agents = say::agents::AgentHosts::default();
@@ -801,7 +791,6 @@ async fn a_labelled_request_marks_its_agent_heard() {
 /// A browser sends no Origin with an image load or a navigation, so a GET
 /// passes as a native client's. It must not make its sender an agent: only
 /// a POST does, which a page cannot send without an Origin.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 #[tokio::test]
 async fn a_get_registers_nobody() {
     let (port, shutdown) = start().await;
@@ -843,7 +832,6 @@ fn client_named(name: &str) -> InitializeRequestParams {
 
 /// The test process is the agent, working in a project whose entry picks
 /// another voice over the user's own, in the one persona.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 #[tokio::test]
 async fn a_project_sets_its_agents_voice_in_the_one_persona() {
     let project = tempfile::tempdir().unwrap();
@@ -903,7 +891,6 @@ async fn a_project_sets_its_agents_voice_in_the_one_persona() {
 /// The test process is the agent, named "codex" over the MCP handshake;
 /// its own entry overrides its project's and the user's, and is not
 /// nested inside the project's.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 #[tokio::test]
 async fn an_agent_entry_overrides_its_project_and_the_user() {
     let project = tempfile::tempdir().unwrap();
@@ -1823,7 +1810,6 @@ impl say::agents::System for Named {
 /// another machine, where anyone who reaches that port would read what
 /// you dictate: refused, as is one whose process can't be named. The
 /// level takes either, as it always has.
-#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 #[tokio::test(flavor = "multi_thread")]
 async fn the_words_refuse_a_client_through_ssh_or_unnamed() {
     for name in [Some("ssh"), None] {
@@ -2055,10 +2041,6 @@ async fn a_peer_that_is_not_loopback_is_refused() {
             .await;
         let response = match sent {
             Ok(response) => response,
-            // Windows lets no other address of this machine's reach
-            // 127.0.0.1 ("the requested address is not valid in its
-            // context"), so no such peer gets as far as say there.
-            Err(e) if cfg!(windows) && e.is_connect() => continue,
             Err(e) => panic!("{e}"),
         };
         assert_eq!(response.status(), 403);

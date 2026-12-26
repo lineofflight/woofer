@@ -7,18 +7,7 @@ use anyhow::Result;
 use std::io::Write;
 use std::path::PathBuf;
 
-#[cfg(any(target_os = "linux", all(test, unix)))]
-mod hyprland;
-#[cfg(any(target_os = "linux", test))]
-mod keymap;
-#[cfg(target_os = "linux")]
-mod linux;
-#[cfg(target_os = "macos")]
 pub(crate) mod macos;
-#[cfg(target_os = "linux")]
-mod wayland;
-#[cfg(windows)]
-mod windows;
 
 /// Marks the keystrokes listen types, so its own key watcher can tell
 /// them from the user's.
@@ -113,22 +102,12 @@ pub trait Output: Send {
 
 /// The system's own keyboard.
 pub fn system() -> Result<Box<dyn Output>> {
-    #[cfg(target_os = "macos")]
-    return Ok(Box::new(macos::Keyboard::new()?));
-    #[cfg(target_os = "linux")]
-    return linux::system();
-    #[cfg(windows)]
-    return Ok(Box::new(windows::Keyboard::new()?));
-    #[allow(unreachable_code)]
-    {
-        anyhow::bail!("no keyboard to type with on this system")
-    }
+    Ok(Box::new(macos::Keyboard::new()?))
 }
 
 /// Whether `program`, an app's executable, is of an app in `apps`: named,
 /// in any case, as the bundle it is in, `Visual Studio Code` for
 /// `Visual Studio Code.app/Contents/MacOS/Electron`, or as itself.
-#[cfg(any(target_os = "macos", test))]
 pub(crate) fn named(program: &std::path::Path, apps: &[String]) -> bool {
     let bundle = program
         .ancestors()

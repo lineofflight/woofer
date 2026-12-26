@@ -67,14 +67,11 @@ pub struct Effective {
 }
 
 /// Enough to tell that a file changed without reading it. The inode
-/// catches a rename over the file within one mtime tick. Windows gives
-/// none, so a rewrite of the same length within one tick goes unseen
-/// there until the file next changes.
+/// catches a rename over the file within one mtime tick.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Stamp {
     modified: Option<SystemTime>,
     len: u64,
-    #[cfg(unix)]
     inode: u64,
 }
 
@@ -84,7 +81,6 @@ impl Stamp {
         Some(Self {
             modified: meta.modified().ok(),
             len: meta.len(),
-            #[cfg(unix)]
             inode: std::os::unix::fs::MetadataExt::ino(&meta),
         })
     }
@@ -293,7 +289,7 @@ fn reload(path: &Path, home: Option<&Path>, voices: Option<&Path>) -> Option<Con
         tracing::warn!(
             "config {}: {}; {KEPT}",
             path.display(),
-            crate::config::invalid(&text, e.span(), e.message())
+            crate::settings::invalid(&text, e.span(), e.message())
         );
         return None;
     }
@@ -575,7 +571,6 @@ mod tests {
         );
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_symlinked_path_matches_its_canonical_form() {
         let root = tempfile::tempdir().unwrap();
@@ -618,11 +613,7 @@ mod tests {
     #[test]
     fn longest_matches_on_the_paths_alone() {
         // Directories that exist nowhere, so nothing is canonicalised.
-        let root = Path::new(if cfg!(windows) {
-            r"C:\nowhere"
-        } else {
-            "/nowhere"
-        });
+        let root = Path::new("/nowhere");
         let (app, tool) = (root.join("app"), root.join("app").join("tool"));
         let (config, warnings) = Config::parse(&file(&[(&app, ""), (&tool, "")]), None);
         assert!(warnings.is_empty(), "{warnings:?}");
@@ -668,10 +659,8 @@ mod tests {
         assert_eq!(projects.user().volume, 0.5);
         // Same length, and forced back to the same mtime tick too: only
         // the inode differs, and that alone must still show the rename.
-        // Windows has no inode to tell by, so there the mtime moves on.
         settings::save(&path, "volume", Value::Number(0.6)).unwrap();
-        let on = std::time::Duration::from_secs(if cfg!(windows) { 1 } else { 0 });
-        set_modified(&path, first + on);
+        set_modified(&path, first);
         assert_eq!(projects.user().volume, 0.6);
         let vera = crate::voices::find("vera").unwrap();
         settings::save(&path, "voice", Value::Voice(vera)).unwrap();
@@ -718,8 +707,7 @@ mod tests {
         assert_eq!(spoken(&projects, 1), ("mary", 0.5));
         fs::write(&path, file(&[(&app, "voice = \"vera\"")])).unwrap();
         // As an edit a moment later: written in place at the same length,
-        // two writes can share an mtime tick, which Linux's are coarse
-        // enough for.
+        // two writes can share an mtime tick.
         let written = fs::metadata(&path).unwrap().modified().unwrap();
         set_modified(&path, written + std::time::Duration::from_secs(1));
         assert_eq!(spoken(&projects, 1), ("vera", 0.5));
@@ -735,8 +723,7 @@ mod tests {
         assert_eq!(spoken(&projects, 1), ("mary", 0.5));
         settings::save(&path, "volume", Value::Number(0.9)).unwrap();
         // As an edit a moment later: 0.9 replaces 0.5 at the same length,
-        // and two writes can share an mtime tick, which Linux's and
-        // Windows' are coarse enough for.
+        // and two writes can share an mtime tick.
         let written = fs::metadata(&path).unwrap().modified().unwrap();
         set_modified(&path, written + std::time::Duration::from_secs(1));
         assert_eq!(spoken(&projects, 1), ("mary", 0.9), "the new user volume");

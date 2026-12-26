@@ -2,18 +2,17 @@
 //! edits, the character agents speak in and the apps dictation types
 //! into, read and written one at a time, for scripts and the menu bar app.
 //! Each goes by its place in the file: say's four user-wide settings as
-//! `speech.<key>`, listen's as `dictation.<key>`, off a Mac `language`
-//! among them, where it picks the model, and on one `apps`; a
+//! `speech.<key>`, listen's as `dictation.<key>`, `apps` among them; a
 //! project's or an agent's entry is the screen's alone. A value is
 //! written as the screen writes it, keeping the file's comments, and a
 //! value the setting cannot take is refused, never clamped.
 
 use anyhow::{Context, Result, anyhow, bail};
-use listen::config::{APPS, Key as Hotkey, Language, MAX_VOLUME, VOLUME_STEP};
-use listen::tui::app::{Row, Setting as Listened, rows};
+use listen::config::{APPS, Key as Hotkey, MAX_VOLUME, VOLUME_STEP};
+use listen::tui::app::{ALL as ROWS, Row, Setting as Listened};
 use say::config::{self, CHARACTER, MAX_CHARACTER, SPEECH};
 use say::mcp::PERSONA;
-use say::settings::{self as said, Kind, Os, SETTINGS, Setting, Value};
+use say::settings::{self as said, Kind, SETTINGS, Setting, Value};
 use say::voices::{self, Voice};
 use serde::{Serialize, Serializer};
 use std::path::Path;
@@ -58,8 +57,8 @@ enum Key {
     Character,
     /// One of listen's, under `[dictation]`.
     Listen(Row),
-    /// The apps dictation types into, also under `[dictation]`, on a Mac
-    /// alone: a list, which no screen setting is.
+    /// The apps dictation types into, also under `[dictation]`: a list,
+    /// which no screen setting is.
     Apps,
 }
 
@@ -70,8 +69,8 @@ impl Key {
             .into_iter()
             .map(Key::Say)
             .chain([Key::Character])
-            .chain(rows().into_iter().map(Key::Listen))
-            .chain((Os::HERE == Os::Mac).then_some(Key::Apps))
+            .chain(ROWS.into_iter().map(Key::Listen))
+            .chain([Key::Apps])
     }
 
     /// Its key in its part's table of the file, dotted where it is in a
@@ -82,7 +81,6 @@ impl Key {
             Key::Character => CHARACTER,
             Key::Listen(row) => match row {
                 Row::Key => "key",
-                Row::Language => "language",
                 Row::Sounds => "sounds",
                 Row::BackgroundVolume => "background.volume",
                 Row::History => "history",
@@ -145,7 +143,7 @@ impl Current {
             bail!(
                 "config {}: {}; fix it by hand",
                 path.display(),
-                config::invalid(&text, e.span(), e.message())
+                said::invalid(&text, e.span(), e.message())
             );
         }
         let (said, _) = say::config::Config::parse(&text, home);
@@ -168,7 +166,6 @@ impl Current {
             Key::Character => self.character.as_deref().unwrap_or(PERSONA).into(),
             Key::Listen(row) => match row {
                 Row::Key => listen.key.name().into(),
-                Row::Language => listen.language.name().into(),
                 Row::Sounds => listen.sounds.into(),
                 Row::BackgroundVolume => listen.background.volume.into(),
                 Row::History => listen.history.into(),
@@ -195,7 +192,7 @@ impl Current {
                 };
                 Shown {
                     value,
-                    help: setting.help(Os::HERE),
+                    help: setting.help(),
                     choices,
                     range,
                     text: None,
@@ -218,14 +215,6 @@ impl Current {
                             .map(|k| Named {
                                 id: k.name(),
                                 label: k.label(),
-                            })
-                            .into(),
-                    )),
-                    Row::Language => Some(Choices::Named(
-                        Language::ALL
-                            .map(|l| Named {
-                                id: l.name(),
-                                label: l.label(),
                             })
                             .into(),
                     )),
@@ -488,12 +477,6 @@ fn listened(row: Row, value: &str) -> Result<Listened> {
                 .find(|key| key.name() == value)
                 .ok_or_else(|| one_of("key", &Hotkey::ALL.map(Hotkey::name)))?,
         ),
-        Row::Language => Listened::Language(
-            Language::ALL
-                .into_iter()
-                .find(|language| language.name() == value)
-                .ok_or_else(|| one_of("language", &Language::ALL.map(Language::name)))?,
-        ),
         Row::Sounds => Listened::Sounds(truth()?),
         Row::BackgroundVolume => Listened::BackgroundVolume(
             value
@@ -552,40 +535,16 @@ mod tests {
         })
     }
 
-    /// Whether this system picks a language, and so has
-    /// `dictation.language`: all but a Mac.
-    fn languages() -> bool {
-        Language::offered(common::Os::HERE)
-    }
-
-    /// Whether this system learns a project's vocabulary from its docs,
-    /// and so has `dictation.learn_vocabulary`: a Mac alone.
-    fn learns() -> bool {
-        listen::tui::app::rows().contains(&Row::Vocabulary)
-    }
-
-    /// Whether this system keeps dictation to the apps named, and so has
-    /// `dictation.apps`: a Mac alone.
-    const LISTED: bool = cfg!(target_os = "macos");
-
-    /// dictation's settings this system has, as `get` names them, in order.
+    /// dictation's settings, as `get` names them, in order.
     fn listen_names() -> Vec<&'static str> {
-        let mut names = vec!["dictation.key"];
-        if languages() {
-            names.push("dictation.language");
-        }
-        names.extend([
+        vec![
+            "dictation.key",
             "dictation.sounds",
             "dictation.background.volume",
             "dictation.history",
-        ]);
-        if learns() {
-            names.push("dictation.learn_vocabulary");
-        }
-        if LISTED {
-            names.push("dictation.apps");
-        }
-        names
+            "dictation.learn_vocabulary",
+            "dictation.apps",
+        ]
     }
 
     #[test]
@@ -598,14 +557,7 @@ mod tests {
         ];
         want.extend(listen_names());
         assert_eq!(names(), want);
-        let language = usize::from(languages());
-        let learning = usize::from(learns());
-        assert_eq!(
-            names().len(),
-            8 + language + learning + usize::from(LISTED),
-            "language off a Mac alone, learning and dictation's apps on one"
-        );
-        assert_eq!(language + learning, 1);
+        assert_eq!(names().len(), 10);
     }
 
     #[test]
@@ -641,25 +593,17 @@ mod tests {
         ] {
             assert_eq!(get(&path, Some(key), false), want, "{key}");
         }
-        if languages() {
-            assert_eq!(get(&path, Some("dictation.language"), false), "english\n");
-        }
-        if learns() {
-            assert_eq!(
-                get(&path, Some("dictation.learn_vocabulary"), false),
-                "false\n"
-            );
-        }
-        if LISTED {
-            assert_eq!(get(&path, Some("dictation.apps"), false), "[]\n");
-        }
+        assert_eq!(
+            get(&path, Some("dictation.learn_vocabulary"), false),
+            "false\n"
+        );
+        assert_eq!(get(&path, Some("dictation.apps"), false), "[]\n");
     }
 
-    /// A Mac's one model hears every language: the file's is read, as it
-    /// may have been written elsewhere, but is no setting to get or set.
+    /// The one model hears every language: a `language` an older woofer
+    /// wrote stays in the file, but is no setting to get or set.
     #[test]
-    #[cfg(target_os = "macos")]
-    fn the_language_is_no_setting_on_a_mac() {
+    fn the_language_is_no_setting() {
         let before = "[dictation]\nlanguage = \"any\"\n";
         let (_dir, path) = file(before);
         let why = format!(
@@ -680,21 +624,10 @@ mod tests {
     fn with_no_file_get_lists_the_defaults_as_toml() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.toml");
-        let language = if languages() {
-            "dictation.language = \"english\"\n"
-        } else {
-            ""
-        };
-        let learning = if learns() {
-            "dictation.learn_vocabulary = false\n"
-        } else {
-            ""
-        };
-        let live = if LISTED { "dictation.apps = []\n" } else { "" };
         assert_eq!(
             get(&path, None, false),
             format!(
-                "speech.voice = \"charles\"\nspeech.volume = 0.8\nspeech.quiet_hours = \"off\"\nspeech.character = \"{PERSONA}\"\ndictation.key = \"right-command\"\n{language}dictation.sounds = true\ndictation.background.volume = 50\ndictation.history = true\n{learning}{live}"
+                "speech.voice = \"charles\"\nspeech.volume = 0.8\nspeech.quiet_hours = \"off\"\nspeech.character = \"{PERSONA}\"\ndictation.key = \"right-command\"\ndictation.sounds = true\ndictation.background.volume = 50\ndictation.history = true\ndictation.learn_vocabulary = false\ndictation.apps = []\n"
             )
         );
         assert!(!path.exists(), "reading writes nothing");
@@ -729,11 +662,7 @@ mod tests {
             .join("config.toml");
         let printed = read(&path, Some(dir.path()), None, true).unwrap();
         let json: serde_json::Value = serde_json::from_str(&printed).unwrap();
-        let sep = std::path::MAIN_SEPARATOR;
-        assert_eq!(
-            json["file"],
-            format!("~{sep}.config{sep}woofer{sep}config.toml")
-        );
+        assert_eq!(json["file"], "~/.config/woofer/config.toml");
         let keys = |part: &str| -> Vec<String> {
             json[part].as_object().unwrap().keys().cloned().collect()
         };
@@ -742,17 +671,17 @@ mod tests {
         assert_eq!(speech, ["character", "quiet_hours", "voice", "volume"]);
         let mut dictation = keys("dictation");
         dictation.sort();
-        let mut want = vec!["background", "history", "key", "sounds"];
-        if languages() {
-            want.insert(want.len() - 1, "language");
-        }
-        if learns() {
-            want.insert(3, "learn_vocabulary");
-        }
-        if LISTED {
-            want.insert(0, "apps");
-        }
-        assert_eq!(dictation, want);
+        assert_eq!(
+            dictation,
+            [
+                "apps",
+                "background",
+                "history",
+                "key",
+                "learn_vocabulary",
+                "sounds"
+            ]
+        );
         let background: Vec<_> = json["dictation"]["background"]
             .as_object()
             .unwrap()
@@ -776,13 +705,12 @@ mod tests {
                     "\"character\"",
                     "\"dictation\"",
                     "\"key\"",
-                    if languages() { "\"language\"" } else { "" },
                     "\"sounds\"",
                     "\"background\"",
                     "\"volume\"",
                     "\"history\"",
-                    if learns() { "\"learn_vocabulary\"" } else { "" },
-                    if LISTED { "\"apps\"" } else { "" },
+                    "\"learn_vocabulary\"",
+                    "\"apps\"",
                 ]
             ),
             "in the file's order: {printed}"
@@ -790,7 +718,7 @@ mod tests {
 
         let voice = &json["speech"]["voice"];
         assert_eq!(voice["value"], "charles");
-        assert_eq!(voice["help"], VOICE.help(Os::HERE));
+        assert_eq!(voice["help"], VOICE.help());
         let voices = voice["choices"].as_array().unwrap();
         assert!(voices.len() >= 21, "{}", voices.len());
         assert_eq!(
@@ -802,11 +730,11 @@ mod tests {
         assert_eq!(ids, listed, "as the screen lists them");
         assert_eq!(
             json["speech"]["volume"],
-            json!({"value": 0.8, "help": VOLUME.help(Os::HERE), "min": 0.1, "max": 1.0, "step": 0.05})
+            json!({"value": 0.8, "help": VOLUME.help(), "min": 0.1, "max": 1.0, "step": 0.05})
         );
         assert_eq!(
             json["speech"]["quiet_hours"],
-            json!({"value": "off", "help": QUIET_HOURS.help(Os::HERE)})
+            json!({"value": "off", "help": QUIET_HOURS.help()})
         );
         assert_eq!(
             json["speech"]["character"],
@@ -823,19 +751,6 @@ mod tests {
         assert_eq!(key_choices[4], json!({"id": "fn", "label": "Fn"}));
         assert_eq!(listen["key"]["value"], "right-command");
         assert_eq!(listen["key"]["help"], "tap or hold to dictate");
-        if languages() {
-            assert_eq!(
-                listen["language"],
-                json!({
-                    "value": "english",
-                    "help": "English, or any of 25 languages",
-                    "choices": [
-                        {"id": "english", "label": "English"},
-                        {"id": "any", "label": "Any language"},
-                    ],
-                })
-            );
-        }
         assert_eq!(
             listen["sounds"],
             json!({"value": true, "help": "a sound as dictation starts and stops"})
@@ -854,24 +769,19 @@ mod tests {
             listen["history"],
             json!({"value": true, "help": "keeps the last 10 for woofer history; off forgets them"})
         );
-        if learns() {
-            assert_eq!(
-                listen["learn_vocabulary"],
-                json!({"value": false, "help": "reads AGENTS.md and README.md locally (macOS 26 or higher)"})
-            );
-        }
-        if LISTED {
-            assert_eq!(
-                listen["apps"],
-                json!({"value": [], "help": "only type into these apps"})
-            );
-        }
+        assert_eq!(
+            listen["learn_vocabulary"],
+            json!({"value": false, "help": "reads AGENTS.md and README.md locally (macOS 26 or higher)"})
+        );
+        assert_eq!(
+            listen["apps"],
+            json!({"value": [], "help": "only type into these apps"})
+        );
     }
 
     /// Dictation's apps are set as JSON, as `get` prints them and the menu
     /// bar writes them, or with commas between, as typed; none clears them.
     #[test]
-    #[cfg(target_os = "macos")]
     fn live_mode_s_apps_are_set_as_json_or_with_commas_between() {
         let (_dir, path) = file(
             "# mine\n[dictation]\nsounds = false\napps = [\"Zed\"] # only these\nhistory = true\n",
@@ -946,7 +856,7 @@ mod tests {
     #[test]
     fn set_writes_each_setting_where_the_screen_does_keeping_comments() {
         let (_dir, path) = file("# mine\n[speech]\nvoice = \"charles\"  # the voice\n");
-        let mut settings = vec![
+        let settings = [
             ("speech.voice", "vera"),
             ("speech.volume", "0.5"),
             ("speech.quiet_hours", "22:00-07:00"),
@@ -955,36 +865,16 @@ mod tests {
             ("dictation.sounds", "false"),
             ("dictation.background.volume", "20"),
             ("dictation.history", "false"),
+            ("dictation.learn_vocabulary", "true"),
+            ("dictation.apps", "[\"Herdr\"]"),
         ];
-        if languages() {
-            settings.push(("dictation.language", "any"));
-        }
-        if learns() {
-            settings.push(("dictation.learn_vocabulary", "true"));
-        }
-        if LISTED {
-            settings.push(("dictation.apps", "[\"Herdr\"]"));
-        }
         for (key, value) in settings {
             write(&path, key, value).unwrap();
             assert_eq!(get(&path, Some(key), false), format!("{value}\n"), "{key}");
         }
-        let language = if languages() {
-            "language = \"any\"\n"
-        } else {
-            ""
-        };
-        let learning = if learns() {
-            "learn_vocabulary = true\n"
-        } else {
-            ""
-        };
-        let live = if LISTED { "apps = [\"Herdr\"]\n" } else { "" };
         assert_eq!(
             text(&path),
-            format!(
-                "# mine\n[speech]\nvoice = \"vera\"  # the voice\nvolume = 0.5\nquiet_hours = \"22:00-07:00\"\ncharacter = \"Calm, and brief.\"\n\n[dictation]\nkey = \"right-option\"\nsounds = false\nbackground.volume = 20\nhistory = false\n{language}{learning}{live}"
-            )
+            "# mine\n[speech]\nvoice = \"vera\"  # the voice\nvolume = 0.5\nquiet_hours = \"22:00-07:00\"\ncharacter = \"Calm, and brief.\"\n\n[dictation]\nkey = \"right-option\"\nsounds = false\nbackground.volume = 20\nhistory = false\nlearn_vocabulary = true\napps = [\"Herdr\"]\n"
         );
     }
 
@@ -1118,25 +1008,21 @@ mod tests {
             assert_eq!(e.to_string(), why, "{key} {value}");
             assert_eq!(text(&path), before, "{key} {value}");
         }
-        if learns() {
-            let e = write(&path, "dictation.learn_vocabulary", "on").unwrap_err();
-            assert_eq!(
-                e.to_string(),
-                "dictation.learn_vocabulary: \"on\" is not true or false"
-            );
-            assert_eq!(text(&path), before);
-        }
-        if languages() {
-            let e = write(&path, "dictation.language", "french").unwrap_err();
-            assert_eq!(
-                e.to_string(),
-                "dictation.language: \"french\" is not a language; the languages are english, any"
-            );
-            assert_eq!(text(&path), before);
-        }
+        let e = write(&path, "dictation.learn_vocabulary", "on").unwrap_err();
+        assert_eq!(
+            e.to_string(),
+            "dictation.learn_vocabulary: \"on\" is not true or false"
+        );
+        assert_eq!(text(&path), before);
         // The old names are no settings now.
         let all = names().join(", ");
-        for old in ["voice", "listen.key", "listen.fix", "dictation.fix"] {
+        for old in [
+            "voice",
+            "listen.key",
+            "listen.fix",
+            "dictation.fix",
+            "dictation.language",
+        ] {
             let e = write(&path, old, "vera").unwrap_err();
             assert_eq!(
                 e.to_string(),

@@ -5,7 +5,6 @@
 //! wrote in a name's case, stay as heard without them. They need the
 //! Pocket packs and Ultra, and fetch nothing:
 //! `cargo test --release -p say --test spoken -- --ignored --nocapture`.
-#![cfg(target_os = "macos")]
 
 mod common;
 

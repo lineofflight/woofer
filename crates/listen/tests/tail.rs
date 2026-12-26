@@ -1,14 +1,13 @@
-//! The tail a stopped dictation records past the key, through both
-//! recognisers: when the key comes up early, while a word is still being
+//! The tail a stopped dictation records past the key, through the
+//! recogniser: when the key comes up early, while a word is still being
 //! said, the base tail alone cuts it, and the tail it grows hears it whole.
-//! Needs both models, so ignored: `cargo test --release -p listen --test
+//! Needs the model, so ignored: `cargo test --release -p listen --test
 //! tail -- --ignored`.
 
 mod wer;
 
 use common::paths;
 use listen::audio::cue::Cue;
-use listen::config::Language;
 use listen::engine::{self, SAMPLE_RATE};
 use listen::tail::{self, Tail};
 use std::path::PathBuf;
@@ -91,48 +90,46 @@ fn errors(said: &str, heard: &str) -> usize {
 }
 
 #[test]
-#[ignore = "needs both models"]
+#[ignore = "needs the model"]
 fn a_word_the_base_tail_cuts_is_heard_whole_in_a_grown_one() {
     let stop = Cue::Stop.heard();
-    for language in [Language::English, Language::Any] {
-        let mut engine = engine::load(language, &paths::cache_dir(), false).unwrap();
-        let (mut cut, mut whole) = (0, 0);
-        for (n, name) in FIXTURES.iter().enumerate() {
-            let clean = engine::read_wav(&fixture(&format!("{name}.wav"))).unwrap();
-            let said = std::fs::read_to_string(fixture(&format!("{name}.txt"))).unwrap();
-            let lead = samples(300);
-            let mut audio = vec![0.0; lead];
-            audio.extend(&clean);
-            audio.extend(vec![0.0; samples(2000)]);
-            let floor = room(audio.len(), -60.0, &mut (n as u32 + 1));
-            for (s, r) in audio.iter_mut().zip(floor) {
-                *s += r;
-            }
-            let end = lead + speech_end(&clean);
-            for early in [400, 500, 600] {
-                let release = end - samples(early);
-                // The stop sound, at its own level, once the speakers are up.
-                let mut audio = audio.clone();
-                for (s, c) in audio[release + samples(100)..].iter_mut().zip(&stop) {
-                    *s += c;
-                }
-                let base = release + samples(tail::BASE.as_millis() as u64);
-                let grown = recorded(&audio, release);
-                let mut hear = |len: usize| {
-                    let heard = engine::transcribe(engine.as_mut(), &audio[..len], PIECE).unwrap();
-                    errors(&said, &heard)
-                };
-                let (on_base, on_grown) = (hear(base), hear(grown));
-                println!(
-                    "{language:?}, {name}, the key {early} ms early: {on_base} words wrong on the base tail, {on_grown} on {} ms",
-                    (grown - release) * 1000 / SAMPLE_RATE as usize
-                );
-                assert!(on_grown <= on_base, "{language:?}, {name}, {early} ms");
-                cut += on_base;
-                whole += on_grown;
-            }
+    let mut engine = engine::load(&paths::cache_dir(), false).unwrap();
+    let (mut cut, mut whole) = (0, 0);
+    for (n, name) in FIXTURES.iter().enumerate() {
+        let clean = engine::read_wav(&fixture(&format!("{name}.wav"))).unwrap();
+        let said = std::fs::read_to_string(fixture(&format!("{name}.txt"))).unwrap();
+        let lead = samples(300);
+        let mut audio = vec![0.0; lead];
+        audio.extend(&clean);
+        audio.extend(vec![0.0; samples(2000)]);
+        let floor = room(audio.len(), -60.0, &mut (n as u32 + 1));
+        for (s, r) in audio.iter_mut().zip(floor) {
+            *s += r;
         }
-        println!("{language:?}: {cut} words wrong on the base tail, {whole} on the grown one");
-        assert!(whole < cut, "{language:?}");
+        let end = lead + speech_end(&clean);
+        for early in [400, 500, 600] {
+            let release = end - samples(early);
+            // The stop sound, at its own level, once the speakers are up.
+            let mut audio = audio.clone();
+            for (s, c) in audio[release + samples(100)..].iter_mut().zip(&stop) {
+                *s += c;
+            }
+            let base = release + samples(tail::BASE.as_millis() as u64);
+            let grown = recorded(&audio, release);
+            let mut hear = |len: usize| {
+                let heard = engine::transcribe(engine.as_mut(), &audio[..len], PIECE).unwrap();
+                errors(&said, &heard)
+            };
+            let (on_base, on_grown) = (hear(base), hear(grown));
+            println!(
+                "{name}, the key {early} ms early: {on_base} words wrong on the base tail, {on_grown} on {} ms",
+                (grown - release) * 1000 / SAMPLE_RATE as usize
+            );
+            assert!(on_grown <= on_base, "{name}, {early} ms");
+            cut += on_base;
+            whole += on_grown;
+        }
     }
+    println!("{cut} words wrong on the base tail, {whole} on the grown one");
+    assert!(whole < cut);
 }

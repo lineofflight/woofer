@@ -27,10 +27,9 @@ fn emma(file: &str) -> PathBuf {
 fn linked() -> tempfile::TempDir {
     let cache = say::models::cache_dir().unwrap();
     let linked = tempfile::tempdir().unwrap();
-    for dir in [packs::LINEOFFLIGHT_DIR, packs::LINEOFFLIGHT_ONNX_DIR] {
-        if cache.join(dir).is_dir() {
-            link(&cache.join(dir), &linked.path().join(dir));
-        }
+    let dir = packs::LINEOFFLIGHT_DIR;
+    if cache.join(dir).is_dir() {
+        link(&cache.join(dir), &linked.path().join(dir));
     }
     for dir in [hub::ENCODER_DIR, hub::CLONE_DIR] {
         std::fs::create_dir(linked.path().join(dir)).unwrap();
@@ -49,14 +48,7 @@ fn linked() -> tempfile::TempDir {
 }
 
 fn link(to: &Path, at: &Path) {
-    #[cfg(unix)]
     std::os::unix::fs::symlink(to, at).unwrap();
-    #[cfg(windows)]
-    if to.is_dir() {
-        std::os::windows::fs::symlink_dir(to, at).unwrap();
-    } else {
-        std::os::windows::fs::symlink_file(to, at).unwrap();
-    }
 }
 
 /// A WAV file's samples, its rate and its channels.

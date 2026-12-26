@@ -185,7 +185,7 @@ fn listen_wanted(app: &App) -> u16 {
     let status = &app.listen_status;
     let daemon = 1 + status.daemon.as_ref().map_or(0, Vec::len);
     let status_lines = 1 + daemon + 2 + status.models.len();
-    let rows = listen_app::rows().len() + 1 + status_lines;
+    let rows = listen_app::ALL.len() + 1 + status_lines;
     let picker = match app.listen.mode {
         listen_app::Mode::Picker(_) => 1 + listen::config::Key::ALL.len() + 2,
         _ => 0,
@@ -517,7 +517,7 @@ fn help_lines(app: &App) -> Text<'static> {
     if let Some(agent) = app.agent_tab() {
         lines.push(Line::from(format!("Agents › {}", agent.name)).bold());
     }
-    lines.push(Line::from(app.setting().help(app.os)));
+    lines.push(Line::from(app.setting().help()));
     if let Some(project) = app.project_tab() {
         lines.push(Line::from(format!(
             "Only for agents working in {}.",
@@ -612,18 +612,12 @@ fn stats_hints(app: &App) -> Line<'static> {
 }
 
 /// The You tab's hints, from listen's mode: on its list Enter changes
-/// the row and ←/→ cycle it, but for the Key row where the compositor
-/// binds the key, `↑ tabs` from its top row; the key picker browses and
-/// chooses.
+/// the row and ←/→ cycle it, `↑ tabs` from its top row; the key picker
+/// browses and chooses.
 fn listen_hints(app: &App) -> Line<'static> {
     match &app.listen.mode {
         listen_app::Mode::List => {
-            let fixed = app.listen.row() == listen_app::Row::Key && !app.listen.own_key;
-            let mut hints = if fixed {
-                vec![]
-            } else {
-                vec![("Enter", "change"), ("←/→", "cycle")]
-            };
+            let mut hints = vec![("Enter", "change"), ("←/→", "cycle")];
             if app.listen.cursor == 0 {
                 hints.push(("↑", "tabs"));
             }
@@ -1213,7 +1207,6 @@ mod tests {
     use ratatui::buffer::{Buffer, Cell};
     use ratatui::style::Modifier;
     use say::config::{Overrides, Settings};
-    use say::settings::Os;
     use say::store;
     use say::voices::{self, Voice};
 
@@ -1324,12 +1317,8 @@ mod tests {
             .unwrap_or_else(|| panic!("{text:?} is not on screen:\n{}", rows.join("\n")))
     }
 
-    /// With a key of woofer's own on the You tab, as on a Mac, whatever
-    /// system runs the tests.
     fn app() -> App {
-        let mut app = App::new(Settings::default(), None, None);
-        app.listen = listen::tui::app::App::keyed(&listen::config::Config::default(), true);
-        app
+        App::new(Settings::default(), None, None)
     }
 
     #[test]
@@ -1854,33 +1843,17 @@ mod tests {
         );
     }
 
-    /// The default tab over `saved` on `os`, with the picker for the row
-    /// `key` names open.
-    fn picker_for_on(os: Os, saved: Settings, key: &str) -> App {
-        let mut app = App::new(saved, None, None).on(os);
-        while app.setting().key != key {
+    #[test]
+    fn volume_s_help_speaks_of_the_mac_s_own_volume() {
+        let mut app = App::new(Settings::default(), None, None);
+        while app.setting().key != "volume" {
             app.update(Key::Down);
         }
-        pressed(app, &[Key::Enter])
-    }
-
-    #[test]
-    fn volume_s_help_speaks_of_a_mac_only_on_one() {
-        let help = |os| {
-            let rows = trimmed(&picker_for_on(os, Settings::default(), "volume"), 100, 30);
-            rows[row_with(&rows, "How loud the voice speaks")].clone()
-        };
+        let rows = trimmed(&pressed(app, &[Key::Enter]), 100, 30);
         assert_eq!(
-            help(Os::Mac),
+            rows[row_with(&rows, "How loud the voice speaks")],
             "  How loud the voice speaks, under your Mac's own volume."
         );
-        for os in [Os::Linux, Os::Windows] {
-            assert_eq!(
-                help(os),
-                "  How loud the voice speaks, under your computer's own volume.",
-                "{os:?}"
-            );
-        }
     }
 
     #[test]
@@ -2135,16 +2108,12 @@ mod tests {
             "{:?}",
             rows[1]
         );
-        let mut listen = vec![
+        let listen = [
             "  > Key         Right Command         tap or hold to dictate",
             "    Sounds      on                    a sound as dictation starts and stops",
             "    Background  50%                   of your volume, for other sound while you dictate",
             "    History     on                    keeps the last 10 for woofer history; off forgets them",
         ];
-        // Where the language picks the model, a row for it after Key.
-        if listen::config::Language::offered(common::Os::HERE) {
-            listen.insert(1, "    Language    English               English only");
-        }
         assert_eq!(rows[3..3 + listen.len()], listen);
         // The heading, not the tab of the same name.
         let status = rows.iter().position(|r| r == "  Status").unwrap();
@@ -2163,15 +2132,6 @@ mod tests {
             "Enter to change · ←/→ to cycle · ↑ to tabs · Esc to close"
         );
         assert!(rows.iter().any(|r| r.contains("Esc to close")), "{rows:#?}");
-    }
-
-    #[test]
-    fn where_the_compositor_binds_the_key_the_key_row_offers_no_change() {
-        let mut app = listen_tab();
-        app.listen = listen::tui::app::App::keyed(&listen::config::Config::default(), false);
-        assert_eq!(hints(&app), "↑ to tabs · Esc to close");
-        let app = pressed(app, &[Key::Down]);
-        assert_eq!(hints(&app), "Enter to change · ←/→ to cycle · Esc to close");
     }
 
     #[test]

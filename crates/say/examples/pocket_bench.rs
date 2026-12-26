@@ -26,13 +26,11 @@
 //! language is spoken from the pack the table in `tts::pocket::packs`
 //! names; to measure another, change its line there.
 
-#[cfg(target_os = "macos")]
 mod mac {
     use anyhow::{Context, Result};
     use objc2_core_ml::MLComputeUnits;
     use say::language::Language;
     use say::tts::pocket::coreml::CoreMl;
-    use say::tts::pocket::packs::Format;
     use say::tts::pocket::{Backend, Pocket, SAMPLE_RATE, Session, Snapshot};
     use say::tts::sentences::pieces;
     use std::path::PathBuf;
@@ -509,7 +507,6 @@ mod mac {
                 }
                 Ok(())
             },
-            Format::CoreMl,
             move |dir| {
                 let inner: Box<dyn Backend> = Box::new(CoreMl::load_on(dir, flowlm)?);
                 Ok(Box::new(Timed {
@@ -599,12 +596,6 @@ mod mac {
     }
 }
 
-#[cfg(target_os = "macos")]
 fn main() -> anyhow::Result<()> {
     mac::main()
-}
-
-#[cfg(not(target_os = "macos"))]
-fn main() {
-    eprintln!("this measures Pocket on a Mac, through Core ML");
 }

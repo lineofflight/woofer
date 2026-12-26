@@ -9,19 +9,11 @@ pub type Voice = Box<dyn Fn() -> bool + Send>;
 
 /// Voice detection on the default input, where it has it, until what is
 /// returned is dropped.
-#[cfg(target_os = "macos")]
 pub fn detect() -> Option<Voice> {
     let vad = mac::Vad::start()?;
     Some(Box::new(move || vad.voice()))
 }
 
-/// Elsewhere, none.
-#[cfg(not(target_os = "macos"))]
-pub fn detect() -> Option<Voice> {
-    None
-}
-
-#[cfg(target_os = "macos")]
 mod mac {
     use crate::audio::speakers::code;
     use crate::audio::speakers::mac::{Address, SYSTEM, get, set};

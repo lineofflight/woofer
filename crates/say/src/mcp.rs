@@ -1126,9 +1126,8 @@ pub fn client(timeout: Option<Duration>) -> reqwest::Client {
     builder.build().expect("client")
 }
 
-/// How long `probe` gives the system to connect to the port or refuse to.
-/// Windows keeps trying a refused connection for 2 s before it says so,
-/// where a Mac or a Linux says at once, so this is well above that.
+/// How long `probe` gives the system to connect to the port or refuse to:
+/// a Mac refuses at once, so this is generous.
 const REACH: Duration = Duration::from_secs(5);
 
 /// How long `probe` gives what took its connection to answer `/health`.
@@ -1139,8 +1138,7 @@ const ANSWER: Duration = Duration::from_secs(2);
 ///
 /// It takes two steps, each with a limit of its own, so that the whole is
 /// bounded by their sum: whether anything listens (`REACH`), then what it
-/// is (`ANSWER`). Under one limit of 2 s for both, Windows' refusal came
-/// too late to be heard, and a free port read as held.
+/// is (`ANSWER`).
 pub async fn probe(port: u16) -> Probe {
     let connect = tokio::net::TcpStream::connect(server(port));
     if let Some(said) = unreached(connect, REACH).await {

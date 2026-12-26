@@ -137,8 +137,8 @@ enum Command {
         #[command(subcommand)]
         action: HerdrAction,
     },
-    /// Press, release, toggle or cancel dictation's key, for a key bound
-    /// in a compositor, which docs/linux.md binds.
+    /// Press, release, toggle or cancel dictation's key, as the key
+    /// itself would: for scripts and the tests.
     #[command(hide = true)]
     Key {
         #[arg(value_enum)]
@@ -159,18 +159,11 @@ enum Command {
     Run {
         #[command(subcommand)]
         part: Option<RunPart>,
-        /// Log to the daily files even with a terminal on stdout. The
-        /// supervisor Windows starts the daemon from asks for it: its
-        /// console is hidden, and still counts as one.
+        /// Log to the daily files even with a terminal on stdout, as
+        /// launchd's job is told to.
         #[arg(long, hide = true, global = true)]
         log_files: bool,
     },
-    /// Run the daemon, and again whenever it ends any way but cleanly:
-    /// what the task that starts woofer at logon runs, since Task
-    /// Scheduler will not do it. The Mac has launchd for this.
-    #[cfg(windows)]
-    #[command(hide = true)]
-    Supervise,
     /// Print the prompt speech gives agents, for clients that drop it.
     #[command(hide = true)]
     Prompt,
@@ -226,10 +219,9 @@ enum ConfigAction {
     Get {
         /// The setting: speech.voice, speech.volume, speech.quiet_hours,
         /// speech.character,
-        /// dictation.key, dictation.language (off a Mac),
-        /// dictation.sounds, dictation.background.volume,
-        /// dictation.history, dictation.learn_vocabulary (on a Mac) or
-        /// dictation.apps (on a Mac).
+        /// dictation.key, dictation.sounds, dictation.background.volume,
+        /// dictation.history, dictation.learn_vocabulary or
+        /// dictation.apps.
         key: Option<String>,
         /// Print JSON instead, with each setting's help and choices.
         #[arg(long)]
@@ -529,16 +521,15 @@ async fn say_models(config: &Config, fetch: bool) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The model that hears the language set, on a Mac every language: where
-/// it is and whether it is whole; with `fetch`, fetched first.
+/// The model that hears every language: where it is and whether it is
+/// whole; with `fetch`, fetched first.
 fn listen_models(fetch: bool) -> anyhow::Result<()> {
     let dir = common::paths::cache_dir();
-    let (config, _) = listen::config::Config::load(&common::paths::config_file());
     if fetch {
-        listen::models::fetch(&dir, &config)?;
+        listen::models::fetch(&dir)?;
     }
     out!("models in {}", dir.display());
-    for (name, whole) in listen::tui::status::models(&config) {
+    for (name, whole) in listen::tui::status::models() {
         out!(
             "  {name}  {}",
             if whole {
@@ -665,17 +656,15 @@ fn grant(which: Grant) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Hears `wav` through dictation's recogniser for the language set, as the
-/// daemon would, printing the text, then with `timings` the timings to
-/// stderr.
+/// Hears `wav` through dictation's recogniser, as the daemon would,
+/// printing the text, then with `timings` the timings to stderr.
 fn transcribe(wav: &Path, timings: bool, chunk_ms: u32) -> anyhow::Result<()> {
     use listen::engine::{self, SAMPLE_RATE};
-    let (config, _) = listen::config::Config::load(&common::paths::config_file());
     let samples = engine::read_wav(wav)?;
     let seconds = samples.len() as f32 / SAMPLE_RATE as f32;
 
     let loading = Instant::now();
-    let engine = engine::load(config.language, &common::paths::cache_dir(), false)?;
+    let engine = engine::load(&common::paths::cache_dir(), false)?;
     // Long pauses cut short, as a dictation hears them.
     let mut engine: Box<dyn engine::Recognizer> = Box::new(listen::pauses::Pauses::new(engine));
     let loaded = loading.elapsed();
@@ -713,8 +702,7 @@ fn transcribe(wav: &Path, timings: bool, chunk_ms: u32) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Whether `command` is the daemon, as launchd or Task Scheduler runs
-/// it, and if so whether it was told `--log-files`: `woofer run`, with a
+/// Whether `command` is the daemon, as launchd runs it, and if so whether it was told `--log-files`: `woofer run`, with a
 /// part or none, but never `--serve-only`.
 fn daemon(command: &Command) -> Option<bool> {
     match command {
@@ -736,13 +724,8 @@ fn is_daemon(command: &Command) -> bool {
 }
 
 /// Whether `command` writes the daily log files: the daemon, when stdout
-/// is no terminal or it was told to; on Windows also its supervisor,
-/// which says what became of the daemon in the daemon's log.
+/// is no terminal or it was told to.
 fn log_files(command: &Command) -> bool {
-    #[cfg(windows)]
-    if matches!(command, Command::Supervise) {
-        return true;
-    }
     daemon(command)
         .is_some_and(|told| logging::to_files(true, told, std::io::stdout().is_terminal()))
 }
@@ -750,8 +733,7 @@ fn log_files(command: &Command) -> bool {
 fn main() {
     let cli = cli();
     let files = log_files(&cli.command);
-    // Held to the end, so that what was logged last is written.
-    let (log, _flush) = match logging::open(files) {
+    let log = match logging::open(files) {
         Ok(log) => log,
         Err(e) => fail(&e),
     };
@@ -823,8 +805,6 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             switch: Switch::Off,
         } => service::listen_off(),
         Command::Live { switch } => live(switch),
-        #[cfg(windows)]
-        Command::Supervise => noted(service::supervise(), true),
         Command::Status { json } => runtime.block_on(status(&Config::load(), json)),
         Command::Now { json, after } => now(json, after),
         Command::Hush => runtime.block_on(hush(&Config::load())),
@@ -1104,7 +1084,7 @@ mod tests {
         );
     }
 
-    /// What only a compositor's binding or a script runs is left out of
+    /// What only a script runs is left out of
     /// the help, and the device list is gone: no setting picks a device.
     #[test]
     fn key_and_models_are_hidden_and_devices_gone() {
@@ -1261,25 +1241,6 @@ mod tests {
             }
         }
         assert!(Cli::try_parse_from(["woofer", "uninstall"]).is_err());
-    }
-
-    #[test]
-    fn only_windows_has_the_hidden_command_that_supervises_the_daemon() {
-        let parsed = Cli::try_parse_from(["woofer", "supervise"]);
-        assert_eq!(parsed.is_ok(), cfg!(windows), "what its task runs there");
-        #[cfg(windows)]
-        {
-            assert!(matches!(parsed.unwrap().command, Command::Supervise));
-            assert!(
-                Cli::try_parse_from(["woofer", "supervise", "speech"]).is_err(),
-                "the one daemon's supervisor"
-            );
-        }
-
-        let mut help = Vec::new();
-        Cli::command().write_long_help(&mut help).unwrap();
-        let help = String::from_utf8(help).unwrap();
-        assert!(!help.contains("supervise"), "hidden: {help}");
     }
 
     /// What the daemon runs to see the grants as a fresh process does,

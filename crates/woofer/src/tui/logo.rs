@@ -58,7 +58,6 @@ fn at(t: f64) -> Color {
 
 /// Whether `defaults` says macOS Reduce Motion is on; any failure to ask
 /// counts as off.
-#[cfg(target_os = "macos")]
 fn reduce_motion_setting() -> bool {
     std::process::Command::new("defaults")
         .args(["read", "com.apple.universalaccess", "reduceMotion"])
@@ -66,11 +65,6 @@ fn reduce_motion_setting() -> bool {
         .is_ok_and(|o| {
             o.status.success() && std::str::from_utf8(&o.stdout).unwrap_or("").trim() == "1"
         })
-}
-
-#[cfg(not(target_os = "macos"))]
-fn reduce_motion_setting() -> bool {
-    false
 }
 
 /// Whether the drift should be off: macOS Reduce Motion is on, or

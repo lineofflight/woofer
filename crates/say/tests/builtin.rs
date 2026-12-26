@@ -4,7 +4,6 @@
 //! sentences, words near the names among them, stay as heard without
 //! them. They need the Pocket packs and Ultra, and fetch nothing:
 //! `cargo test --release -p say --test builtin -- --ignored --nocapture`.
-#![cfg(target_os = "macos")]
 
 mod common;
 

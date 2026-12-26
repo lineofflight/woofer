@@ -40,14 +40,8 @@ fn default_f32_output() -> Result<(cpal::Device, cpal::SupportedStreamConfig)> {
     Ok((device, config))
 }
 
-/// The host speech plays through: on Linux ALSA, though PulseAudio, which
-/// listen records through, is the default there. PulseAudio's default
-/// buffer holds about 2 s, which an interrupt could not cut short.
+/// The host speech plays through.
 fn host() -> cpal::Host {
-    #[cfg(target_os = "linux")]
-    if let Ok(host) = cpal::host_from_id(cpal::HostId::Alsa) {
-        return host;
-    }
     cpal::default_host()
 }
 

@@ -1,9 +1,9 @@
-//! Presses through the whole session, English's recogniser hearing them:
-//! on a Mac Parakeet Ultra, which hears each again whole as it ends, and
-//! elsewhere Parakeet Unified. The microphone opens 0.5 s after the key,
-//! as the Studio Display's does, so a press held 0.75 s records its last
-//! 0.25 s and the tail: on the room alone Unified often hears "Okay." or
-//! "Yeah.", whatever else sounds in it. Such a press types nothing, and a
+//! Presses through the whole session, the recogniser hearing them:
+//! Parakeet Ultra, which hears each again whole as it ends. The
+//! microphone opens 0.5 s after the key, as the Studio Display's does, so
+//! a press held 0.75 s records its last 0.25 s and the tail: on the room
+//! alone a recogniser may hear "Okay." or "Yeah.", whatever else sounds
+//! in it. Such a press types nothing, and a
 //! word said quietly is still typed; and a sentence is typed within half
 //! a second of the key coming up. Needs the model, so ignored: `cargo
 //! test --release -p listen --test phantom -- --ignored`.
@@ -12,7 +12,7 @@ use anyhow::Result;
 use common::paths;
 use listen::audio::cue::Cue;
 use listen::audio::{Capturer, Recorded};
-use listen::config::{Config, Language};
+use listen::config::Config;
 use listen::engine::{self, Recognizer, SAMPLE_RATE};
 use listen::keys::KeyEvent;
 use listen::output::Output;
@@ -55,8 +55,7 @@ struct Shared(Arc<Mutex<Box<dyn Recognizer>>>, Marks);
 fn shared(marks: Marks) -> Shared {
     static ENGINE: OnceLock<Arc<Mutex<Box<dyn Recognizer>>>> = OnceLock::new();
     let engine = ENGINE.get_or_init(|| {
-        let reread = cfg!(target_os = "macos");
-        let engine = engine::load(Language::English, &paths::cache_dir(), reread).unwrap();
+        let engine = engine::load(&paths::cache_dir(), true).unwrap();
         Arc::new(Mutex::new(engine))
     });
     Shared(engine.clone(), marks)
@@ -253,8 +252,7 @@ fn mix(audio: &mut [f32], sound: &[f32], at: usize, gain: f32) {
 
 /// Held 0.7 to 0.9 s, the microphone open for the last 0.2 to 0.4 s of
 /// it: nothing is typed of the room, the start sound's end, a key's click
-/// or the stop sound. Unified hears a word in about half of such presses
-/// on the room alone, by their length.
+/// or the stop sound.
 #[test]
 #[ignore = "needs the model"]
 fn an_empty_press_types_nothing() {
@@ -341,7 +339,7 @@ fn a_word_said_quietly_is_typed() {
 
 /// A sentence of 4.8 s, the key up 0.2 s after it: its words are typed
 /// about 0.4 s after the key, 5 times over, and held to half a second.
-/// The tail is 0.31 s of that; then the stream is heard out, on a Mac by
+/// The tail is 0.31 s of that; then the stream is heard out, by
 /// hearing the dictation whole, 0.07 s, which its second hearing then
 /// takes at once. The keyboard's own typing, 2 ms each 20 characters,
 /// comes after.
@@ -362,7 +360,6 @@ fn a_sentence_is_typed_within_half_a_second_of_the_key() {
         let at = |what| marks.at(what).unwrap_or_else(|| panic!("never {what}"));
         let ms = |from: Instant, to: Instant| (to - from).as_secs_f64() * 1000.0;
         let (up, stopped, typed) = (at("up"), at("stopped"), at("typed"));
-        // Heard again on a Mac alone.
         let (again, heard) = (
             marks.at("again").unwrap_or(typed),
             marks.at("heard again").unwrap_or(typed),

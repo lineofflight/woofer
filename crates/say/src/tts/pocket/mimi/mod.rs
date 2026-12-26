@@ -1,7 +1,7 @@
 //! Mimi's encoder, which hears a voice prompt: 24 kHz audio into latents of
 //! `LATENT` at 12.5 Hz, ported from Kyutai's `MimiModel.encode_to_latent`
-//! to run once a clone in f32 on the CPU, so a clone needs no Core ML or
-//! ONNX export of it. SEANet (`conv`) takes the audio to 200 Hz, a
+//! to run once a clone in f32 on the CPU, so a clone needs no Core ML
+//! export of it. SEANet (`conv`) takes the audio to 200 Hz, a
 //! 2-layer transformer (`transformer`) runs over that, and a strided conv
 //! takes it to 12.5 Hz.
 

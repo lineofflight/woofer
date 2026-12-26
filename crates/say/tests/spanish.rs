@@ -24,17 +24,12 @@ const HARD: [&str; 5] = [
     "He dejado los cambios en el archivo de configuración; échale un vistazo cuando puedas.",
 ];
 
-/// The rates measured through Core ML on Kyutai's 6-layer model, and
-/// through ONNX on Linux, the mean of two runs each, its digits read as
-/// words first (see `tts::pocket::text`). Missed: API and JSON, in both
-/// runs; through ONNX also staging.
-const MAIN: Held = Held {
-    coreml: 0.0,
-    onnx: 0.014285714285714285,
-};
+/// The rates measured through Core ML on Kyutai's 6-layer model, the
+/// mean of two runs each, its digits read as words first (see
+/// `tts::pocket::text`). Missed: API and JSON, in both runs.
+const MAIN: Held = Held { coreml: 0.0 };
 const HARD_NOW: Held = Held {
     coreml: 0.026666666666666665,
-    onnx: 0.026666666666666665,
 };
 
 #[test]

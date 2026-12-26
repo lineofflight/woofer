@@ -14,6 +14,8 @@ common = { path = "../common" }
 # `woofer clone --from` reads its WAV file; already in the build, through
 # listen.
 hound.workspace = true
+# This user's uid, for launchd's `gui/<uid>` domain.
+libc.workspace = true
 listen = { path = "../listen" }
 ratatui.workspace = true
 # The client say's `mcp::client` builds, named here so the screen and the
@@ -30,19 +32,13 @@ tracing.workspace = true
 tracing-appender.workspace = true
 tracing-subscriber.workspace = true
 
-# This user's uid, for launchd's `gui/<uid>` domain.
-[target.'cfg(target_os = "macos")'.dependencies]
-libc.workspace = true
-
 [dev-dependencies]
 # The screen's `/health` polls are tested against a server of their own.
 axum = "0.8"
 rmcp = { version = "3.4", features = ["client", "transport-streamable-http-client-reqwest", "reqwest"] }
 tempfile.workspace = true
-
 # A real pseudo-terminal for `tests/config_tui.rs`, as bottom and atuin
 # drive their own screens: spawn `woofer config` under `portable-pty` and
 # read it back through `vt100`.
-[target.'cfg(unix)'.dev-dependencies]
 portable-pty = "0.9"
 vt100 = "0.16"

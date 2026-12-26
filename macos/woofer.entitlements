@@ -22,17 +22,15 @@
 	  com.apple.security.cs.allow-unsigned-executable-memory: the
 	  hardened runtime's W^X restriction is about a process mapping and
 	  executing its own pages (MAP_JIT, or writing then jumping into
-	  memory, as a classic JIT does). ONNX Runtime's CoreML execution
-	  provider, and Core ML itself for listen's recogniser, hand the
-	  model to the CoreML framework, which compiles it (via its own
-	  ANE/GPU compiler processes) and loads a compiled artefact, outside
-	  woofer's process.
+	  memory, as a classic JIT does). woofer hands each model to the
+	  CoreML framework, which compiles it (via its own ANE/GPU compiler
+	  processes) and loads a compiled artefact, outside woofer's
+	  process.
 	- com.apple.security.cs.disable-library-validation: this entitlement
 	  relaxes dlopen/dlsym so a process can load code signed by another
-	  team, e.g. third-party plugins. ort is statically linked into the
-	  single woofer binary: `otool -L` on the release binary lists only
-	  Apple system frameworks, so there is no separately-signed library
-	  for the hardened runtime to reject.
+	  team, e.g. third-party plugins. woofer loads none: `otool -L` on
+	  the release binary lists only Apple system frameworks, so there is
+	  no separately-signed library for the hardened runtime to reject.
 -->
 <plist version="1.0">
 <dict>

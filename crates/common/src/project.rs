@@ -6,32 +6,15 @@
 
 use std::path::{Path, PathBuf};
 
-/// What a `\` in double quotes comes to in TOML, where a Windows path
-/// written by hand has one: `[projects."C:\Users\me"]`.
-pub const ESCAPE: &str =
-    r"inside double quotes \ starts an escape, so put the path in single quotes or write it with /";
-
 /// The directory a project key names: `~` or `~/…` under `home`, or an
 /// absolute path; or why it names none.
 pub fn expand(dir: &str, home: Option<&Path>) -> Result<PathBuf, &'static str> {
-    expand_on(cfg!(windows), dir, home)
-}
-
-/// As `expand`, as Windows has it when `windows`: `\` separates there as
-/// `/` does, and a control character is what `\t` or `\n` in double
-/// quotes made of a path.
-pub fn expand_on(windows: bool, dir: &str, home: Option<&Path>) -> Result<PathBuf, &'static str> {
-    let separates = |c| c == '/' || (windows && c == '\\');
-    if windows && dir.contains(char::is_control) {
-        return Err(ESCAPE);
-    }
     match dir.strip_prefix('~') {
-        Some(rest) if rest.is_empty() || rest.starts_with(separates) => {
+        Some(rest) if rest.is_empty() || rest.starts_with('/') => {
             let home = home.ok_or("no home directory to expand ~ against")?;
-            Ok(home.join(rest.trim_start_matches(separates)))
+            Ok(home.join(rest.trim_start_matches('/')))
         }
         _ if Path::new(dir).is_absolute() => Ok(PathBuf::from(dir)),
-        _ if windows => Err(r"expected a directory starting with a drive, such as C:\, or with ~\"),
         _ => Err("expected a directory starting with / or ~/"),
     }
 }
@@ -81,12 +64,12 @@ mod tests {
     fn a_key_names_a_directory_from_root_or_home() {
         let home = Some(Path::new("/Users/me"));
         assert_eq!(
-            expand_on(false, "~/code/app", home),
+            expand("~/code/app", home),
             Ok(PathBuf::from("/Users/me/code/app"))
         );
-        assert_eq!(expand_on(false, "~", home), Ok(PathBuf::from("/Users/me")));
-        assert!(expand_on(false, "code/app", home).is_err());
-        assert!(expand_on(false, "~me/code", home).is_err());
-        assert!(expand_on(false, "~/code", None).is_err());
+        assert_eq!(expand("~", home), Ok(PathBuf::from("/Users/me")));
+        assert!(expand("code/app", home).is_err());
+        assert!(expand("~me/code", home).is_err());
+        assert!(expand("~/code", None).is_err());
     }
 }

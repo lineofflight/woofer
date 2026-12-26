@@ -6,7 +6,6 @@
 //! --release -p woofer --test daemon -- --ignored`, whose ports are free
 //! and whose homes link to the real cache's Pocket files, one by one.
 
-use common::Os;
 use common::paths::Paths;
 use std::io::{Read, Write};
 use std::path::Path;
@@ -64,18 +63,12 @@ fn woofer(home: &Path, port: u16) -> Command {
     for xdg in XDG {
         command.env_remove(xdg);
     }
-    #[cfg(windows)]
-    command
-        .env("USERPROFILE", home)
-        .env("LOCALAPPDATA", home.join("AppData").join("Local"));
     command
 }
 
 /// Where woofer keeps its files under `home`.
 fn paths(home: &Path) -> Paths {
-    Paths::resolve(Os::HERE, |name| {
-        (name == "HOME").then(|| home.as_os_str().to_owned())
-    })
+    Paths::resolve(|name| (name == "HOME").then(|| home.as_os_str().to_owned()))
 }
 
 /// What a command printed, and whether it succeeded.
@@ -206,13 +199,9 @@ fn names(dir: &Path) -> Vec<String> {
     names
 }
 
-/// What is in the cache under `paths`, but for the log directory, which
-/// sits in it on Linux.
+/// What is in the cache under `paths`.
 fn cached(paths: &Paths) -> Vec<String> {
-    let names = names(&paths.cache).into_iter();
-    names
-        .filter(|name| paths.cache.join(name) != paths.logs)
-        .collect()
+    names(&paths.cache)
 }
 
 /// say cannot bind, so it reads failed, with why, under woofer's line:
@@ -419,10 +408,7 @@ fn a_forced_run_leaves_the_saved_parts_alone_and_ends_when_its_part_fails() {
 
 /// `at` as a link to the file `to`.
 fn link(to: &Path, at: &Path) {
-    #[cfg(unix)]
     std::os::unix::fs::symlink(to, at).unwrap();
-    #[cfg(windows)]
-    std::os::windows::fs::symlink_file(to, at).unwrap();
 }
 
 /// say's models in `home`'s cache, as links to the real cache's files say

@@ -63,17 +63,11 @@ fn on_path(name: &str) -> Option<PathBuf> {
         .find(|file| file.is_file())
 }
 
-/// Whether `bin` is Herdr's own: on a Mac, signed by Herdr, as
+/// Whether `bin` is Herdr's own: signed by Herdr, as
 /// `listen::focus::signed` checks it, since what woofer runs gets its
 /// grants.
-#[cfg(target_os = "macos")]
 fn herdrs(bin: &Path) -> bool {
     fs::canonicalize(bin).is_ok_and(|bin| listen::focus::signed::herdr(&bin))
-}
-
-#[cfg(not(target_os = "macos"))]
-fn herdrs(_: &Path) -> bool {
-    true
 }
 
 /// A symlink in the mod's place is most likely a checkout linked in for
@@ -98,7 +92,7 @@ pub fn install() -> anyhow::Result<()> {
     out!("Installed the woofer mod to {}.", dir.display());
     out!(r#"Open it once on each layout you use: herdr-app do mod.open '{{"name":"woofer"}}'"#);
     out!(
-        "Or open woofer from the command palette (Cmd+Shift+P on macOS, Ctrl+Shift+P on Linux). It comes back with that layout from then on."
+        "Or open woofer from the command palette (Cmd+Shift+P). It comes back with that layout from then on."
     );
     Ok(())
 }
