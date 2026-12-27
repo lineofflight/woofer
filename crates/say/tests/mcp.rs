@@ -1680,12 +1680,16 @@ async fn a_level_client_that_goes_away_is_let_go() {
     drop(socket);
     until("let go while quiet", || !level.listened());
 
-    let heard = hearing(&level, Duration::from_secs(1));
     let mut socket = level_socket(port);
-    assert!(next_level(&mut socket, Duration::from_secs(1)).is_some());
+    until("listened again", || level.listened());
+    level.heard(at(-33.0));
+    assert_eq!(next_heard(&mut socket), Some(0.6));
     drop(socket);
-    until("let go while heard", || !level.listened());
-    heard.join().unwrap();
+    // Heard for as long as it takes, a buffer each time it looks.
+    until("let go while heard", || {
+        level.heard(at(-33.0));
+        !level.listened()
+    });
     shutdown.cancel();
 }
 

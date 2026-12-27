@@ -632,16 +632,17 @@ mod tests {
 
     #[test]
     fn a_lookup_is_given_up_on_after_its_budget() {
-        let found = within(BUDGET, || Some(PathBuf::from("/code")));
+        let ample = Duration::from_secs(30);
+        let found = within(ample, || Some(PathBuf::from("/code")));
         assert_eq!(found, Some(PathBuf::from("/code")));
-        assert_eq!(within(BUDGET, || None), None);
+        assert_eq!(within(ample, || None), None);
         let started = Instant::now();
         let slow = within(Duration::from_millis(20), || {
-            std::thread::sleep(Duration::from_secs(2));
+            std::thread::sleep(Duration::from_secs(60));
             Some(PathBuf::from("/code"))
         });
         assert_eq!(slow, None);
-        assert!(started.elapsed() < Duration::from_secs(1));
+        assert!(started.elapsed() < Duration::from_secs(30));
     }
 
     #[test]
@@ -776,7 +777,7 @@ mod tests {
             std::fs::write(&file, answer).unwrap();
             script += &format!("{argument}) cat {:?};;\n", file.to_str().unwrap());
         }
-        script += "*) sleep 5;;\nesac\n";
+        script += "*) exec sleep 60;;\nesac\n";
         let path = dir.join(name);
         std::fs::write(&path, script).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -790,7 +791,7 @@ mod tests {
         let get =
             r#"{"cwd": "/Users/me/code/woofer", "foreground": {"cwd": "/Users/me/code/agent"}}"#;
         let core = command(dir.path(), "core", &[("get", get)]);
-        let soon = || Instant::now() + Duration::from_secs(5);
+        let soon = || Instant::now() + Duration::from_secs(30);
         let none = dir.path().join("none");
         assert_eq!(
             herdr::folder(&app, &[none.clone(), core], &|_| true, soon()),
@@ -818,7 +819,7 @@ mod tests {
         let hung = command(dir.path(), "hung", &[]);
         let app = command(dir.path(), "app", &[("status", STATUS), ("ls", LS)]);
         let started = Instant::now();
-        let later = started + Duration::from_secs(5);
+        let later = started + Duration::from_secs(60);
         assert_eq!(herdr::folder(&hung, &[], &|_| false, later), None);
         // A core that is not: the space's folder, without asking it.
         let only_app = |path: &Path| path == app;
@@ -827,7 +828,7 @@ mod tests {
             Some(PathBuf::from("/Users/me/code/woofer"))
         );
         assert!(
-            started.elapsed() < Duration::from_secs(2),
+            started.elapsed() < Duration::from_secs(30),
             "{:?}",
             started.elapsed()
         );
@@ -848,20 +849,31 @@ mod tests {
         let deadline = started + Duration::from_millis(100);
         assert_eq!(herdr::folder(&hung, &[], &|_| true, deadline), None);
         assert!(
-            started.elapsed() < Duration::from_secs(2),
+            started.elapsed() < Duration::from_secs(30),
             "{:?}",
             started.elapsed()
         );
         // A core that hangs leaves the space's folder.
         let app = command(dir.path(), "app", &[("status", STATUS), ("ls", LS)]);
+        // Run once beforehand: macOS checks a script just written as it
+        // first runs, for about 400 ms, and the app is to answer well
+        // before the deadline the core then outlasts.
+        assert!(
+            Command::new(&app)
+                .arg("ls")
+                .output()
+                .unwrap()
+                .status
+                .success()
+        );
         let started = Instant::now();
-        let deadline = started + Duration::from_millis(300);
+        let deadline = started + Duration::from_secs(2);
         assert_eq!(
             herdr::folder(&app, &[hung], &|_| true, deadline),
             Some(PathBuf::from("/Users/me/code/woofer"))
         );
         assert!(
-            started.elapsed() < Duration::from_secs(2),
+            started.elapsed() < Duration::from_secs(30),
             "{:?}",
             started.elapsed()
         );

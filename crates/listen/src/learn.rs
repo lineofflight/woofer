@@ -645,7 +645,7 @@ mod tests {
         );
         let menu_bar = app(tmp.path(), "WooferMenuBar", &script);
         let docs = [tmp.path().join("AGENTS.md"), tmp.path().join("README.md")];
-        let soon = Instant::now() + std::time::Duration::from_secs(5);
+        let soon = Instant::now() + std::time::Duration::from_secs(30);
         let terms = ask(&menu_bar, &docs, &|_| true, soon).unwrap();
         assert_eq!(terms, ["ISBN", "MARC", "DNB"]);
         let args = fs::read_to_string(&said).unwrap();
@@ -666,19 +666,19 @@ mod tests {
     #[test]
     fn a_menu_bar_untrusted_or_hung_learns_nothing() {
         let tmp = tempfile::tempdir().unwrap();
-        let hung = app(tmp.path(), "hung", "sleep 5");
+        let hung = app(tmp.path(), "hung", "exec sleep 60");
         let docs = [tmp.path().join("README.md")];
         let started = Instant::now();
-        let later = started + std::time::Duration::from_secs(5);
+        let later = started + std::time::Duration::from_secs(60);
         assert_eq!(ask(&hung, &docs, &|_| false, later), None);
         assert!(
-            started.elapsed() < std::time::Duration::from_secs(1),
+            started.elapsed() < std::time::Duration::from_secs(30),
             "never run"
         );
         let soon = Instant::now() + std::time::Duration::from_millis(200);
         assert_eq!(ask(&hung, &docs, &|_| true, soon), None);
         assert!(
-            started.elapsed() < std::time::Duration::from_secs(2),
+            started.elapsed() < std::time::Duration::from_secs(30),
             "killed"
         );
     }
