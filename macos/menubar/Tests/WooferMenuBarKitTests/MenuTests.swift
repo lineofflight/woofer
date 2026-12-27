@@ -117,6 +117,7 @@ import Testing
         #expect(plain == [
             .choice(MuteChoice(title: "5 minutes", argument: "5m")),
             .choice(MuteChoice(title: "1 hour", argument: "1h")),
+            .separator,
             .untilTime,
             .separator,
             .untilUnmuted,
@@ -130,6 +131,7 @@ import Testing
                 .choice(MuteChoice(title: "5 minutes", argument: "5m")),
                 .choice(MuteChoice(title: "1 hour", argument: "1h")),
                 .choice(MuteChoice(title: "Until morning", argument: "08:00")),
+                .separator,
                 .untilTime,
                 .separator,
                 .untilUnmuted,
@@ -142,25 +144,37 @@ import Testing
         #expect(menu[2] == .mute(items: muteItems(recent: [], now: at(1), calendar: calendar), enabled: true))
     }
 
-    /// The last ones asked for come first, the usual ones after, each
-    /// once, 5 in all.
-    @Test func theLastMutesAskedForComeFirst() {
+    /// The usual ones stay put; other ones asked for go under Until…,
+    /// newest first, each once, 3 at most.
+    @Test func recentMutesOfTheUsersOwnGoUnderUntil() {
         let recent = [
             MuteChoice(title: "45 minutes", argument: "45m"),
             MuteChoice(title: "1 hour", argument: "1h"),
+            MuteChoice(title: "45 minutes", argument: "45m"),
+            MuteChoice(title: "Until 18:30", argument: "18:30"),
         ]
         #expect(muteItems(recent: recent, now: at(12), calendar: calendar) == [
-            .choice(MuteChoice(title: "45 minutes", argument: "45m")),
-            .choice(MuteChoice(title: "1 hour", argument: "1h")),
             .choice(MuteChoice(title: "5 minutes", argument: "5m")),
+            .choice(MuteChoice(title: "1 hour", argument: "1h")),
+            .separator,
             .untilTime,
+            .choice(MuteChoice(title: "45 minutes", argument: "45m")),
+            .choice(MuteChoice(title: "Until 18:30", argument: "18:30")),
             .separator,
             .untilUnmuted,
         ])
         let five = ["2h", "3h", "4h", "5h", "6h"].map { MuteChoice(title: $0, argument: $0) }
-        #expect(Array(muteItems(recent: five, now: at(23), calendar: calendar).prefix(6)) == five.map(MuteItem.choice) + [.untilTime])
+        #expect(muteItems(recent: five, now: at(12), calendar: calendar) == Array(plain.prefix(4)) + five.prefix(3).map(MuteItem.choice) + [.separator, .untilUnmuted])
         let entries = dropdown(status: status(recent: recent), history: [])
         #expect(entries[2] == .mute(items: muteItems(recent: recent, now: at(12), calendar: calendar), enabled: true))
+    }
+
+    /// Until morning is a usual one only when it is offered; by day, one
+    /// asked for is listed as any other.
+    @Test func untilMorningAskedForIsNotListedTwice() {
+        let morning = MuteChoice(title: "Until 08:00", argument: "08:00")
+        #expect(muteItems(recent: [morning], now: at(23), calendar: calendar) == muteItems(recent: [], now: at(23), calendar: calendar))
+        #expect(muteItems(recent: [morning], now: at(12), calendar: calendar).contains(.choice(morning)))
     }
 
     /// You's switch: on while dictation is on or on its way, the rest of the
