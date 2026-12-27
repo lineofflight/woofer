@@ -174,13 +174,28 @@ import Testing
         let shape = iconShape(.atRest)
         #expect(shape.tint == .template)
         #expect(shape.opacity == 0.75)
-        #expect(shape.driver == 2.9)
+        #expect(shape.driver == 2.2)
         #expect(shape.pause == nil)
         #expect(shape.slash == 0)
         #expect(shape.rings == [
-            IconRing(radius: 5.85, width: 0.65, opacity: 0.85),
+            IconRing(radius: 5.25, width: 0.9, opacity: 0.85),
             IconRing(radius: 9.05, width: 1.1, opacity: 1),
         ])
+    }
+
+    /// A voice starting or ending moves nothing: every state without one
+    /// has the parts of a silent voice, its flare whole.
+    @Test func aSilentVoiceIsTheSizeOfTheWooferAtRest() {
+        for voice in Self.voices {
+            let silent = iconShape(voice(0))
+            for state: WooferIconState in [.atRest, .paused, .muted, .needsPermissions] {
+                let shape = iconShape(state)
+                #expect(shape.driver == (state == .paused ? 0 : silent.driver), "\(state)")
+                #expect(shape.rings.map(\.radius) == silent.rings.map(\.radius), "\(state)")
+                #expect(shape.rings.map(\.width) == silent.rings.map(\.width), "\(state)")
+                #expect(shape.rings.allSatisfy { $0.gaps == .none }, "\(state)")
+            }
+        }
     }
 
     private static let voices: [(Double) -> WooferIconState] = [{ .dictating(level: $0) }, { .agentSpeaking(level: $0) }]
@@ -238,7 +253,7 @@ import Testing
             #expect(iconShape(.dictating(level: level)).rings[0].gaps == .topAndBottom)
             #expect(iconShape(.agentSpeaking(level: level)).rings[0].gaps == .sides)
         }
-        for state: WooferIconState in [.atRest, .paused, .muted] {
+        for state: WooferIconState in [.atRest, .paused, .muted, .needsPermissions] {
             #expect(iconShape(state).rings[0].gaps == .none, "\(state)")
         }
     }
@@ -319,7 +334,7 @@ import Testing
         #expect(badge.offset + badge.radius <= iconSize / 2)
         // Clear of the flare, its margin too.
         let reach = badge.offset * 2.0.squareRoot() - badge.radius - badge.margin
-        #expect(reach >= rest.rings[0].radius - rest.rings[0].width / 2)
+        #expect(reach >= rest.rings[0].radius + rest.rings[0].width / 2)
         for state: WooferIconState in [.atRest, .paused, .muted, .dictating(level: 1), .agentSpeaking(level: 1)] {
             #expect(iconShape(state).badge == nil, "\(state)")
         }

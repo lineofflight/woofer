@@ -220,9 +220,10 @@ public struct IconShape: Equatable {
 }
 
 /// The woofer at rest, paused and muted: three parts, which read at 20
-/// points where many thin rings blur.
-private let driver = 2.9
-private let flare = IconRing(radius: 5.85, width: 0.65, opacity: 0.85)
+/// points where many thin rings blur. The driver and the flare are a
+/// silent voice's, so nothing jumps as one starts or ends.
+private let driver = 2.2
+private let flare = IconRing(radius: 5.25, width: 0.9, opacity: 0.85)
 private let bezel = IconRing(radius: 9.05, width: 1.1, opacity: 1)
 private let pause = IconPause(width: 1.6, height: 5.6, gap: 2)
 private let badge = IconBadge(tint: .dictating, radius: 2.8, offset: 6.9, margin: 1.2)
@@ -230,7 +231,7 @@ private let badge = IconBadge(tint: .dictating, radius: 2.8, offset: 6.9, margin
 /// The woofer in a voice, silent and at its peak: the driver and the flare
 /// pump and brighten between the two, a clear gap between each part even
 /// at the peak, inside the bezel, which holds still so the movement shows.
-private let silent = (driver: 2.2, driverOpacity: 0.8, flare: IconRing(radius: 5.25, width: 0.9, opacity: 0.75))
+private let silent = (driver: driver, driverOpacity: 0.8, flare: IconRing(radius: flare.radius, width: flare.width, opacity: 0.75))
 private let peak = (driver: 4.45, driverOpacity: 1.0, flare: IconRing(radius: 6.75, width: 1, opacity: 1))
 
 /// The shape for `state`.
