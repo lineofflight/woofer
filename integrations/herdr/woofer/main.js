@@ -1,16 +1,17 @@
-// Which agent woofer speaks for, as a card like Herdr's own "finished" toast, in
-// the bottom right corner of Herdr's window, where its notifications show: a
-// dot, "<Program> speaking" over the agent's space and tab. A kept window,
-// empty and 0 by 0, so it takes no room in any layout, waits on `woofer now
-// --json --after <n>`, which answers as soon as what woofer is doing changes,
-// and opens the card while an agent speaks, but not while you dictate. An agent
-// is found by the label it gives itself, its terminal's address, as one on
-// another machine does, else by its process. A click on the card shows the
-// agent.
+// Which agent woofer speaks for, as a card like Herdr's own "finished" toast,
+// in the bottom right corner of Herdr's window, where its notifications show:
+// woofer's cone, moving with the voice, "<Program> speaking" over the agent's
+// space and tab. A kept window, empty and 0 by 0, so it takes no room in any
+// layout, waits on `woofer now --json --after <n>`, which answers as soon as
+// what woofer is doing changes, and opens the card while an agent speaks, but
+// not while you dictate. An agent is found by the label it gives itself, its
+// terminal's address, as one on another machine does, else by its process. A
+// click on the card shows the agent.
 
-import { View, div } from "gpui-kit";
+import { View, div, PathBuilder } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { agents, terminals, knownAgents, exec, hc, run, theme, settings, props, checking, openOverlay, closeOverlay } from "herdr";
+import { WebSocket } from "websocket";
+import { agents, terminals, knownAgents, exec, hc, run, theme, settings, props, checking, openOverlay, closeOverlay, window as herdrWindow } from "herdr";
 
 // The window that waits: kept, so it comes back on each start, and with no
 // frame, so it shows nothing.
@@ -30,6 +31,22 @@ const WAIT = 600000;
 // How soon woofer is asked again when it is missing, isn't running or is too old
 // to know `now`.
 const RETRY = 5000;
+// How soon the card asks for the voice's level again when it lost it, or while
+// Herdr's window is out of sight.
+const RELISTEN = 1000;
+
+// The cone as the menu bar draws an agent speaking, from Cone.swift, in its 20
+// points: the bezel holds still, and the driver and the flare go from silent to
+// peak with the voice.
+const CONE = 20;
+const BEZEL = { radius: 9.05, width: 1.1 };
+const SILENT = { driver: 2.2, driverOpacity: 0.8, flare: 5.25, flareWidth: 0.9, flareOpacity: 0.75 };
+const PEAK = { driver: 4.45, driverOpacity: 1, flare: 6.75, flareWidth: 1, flareOpacity: 1 };
+const BLUE = { light: "#0056BE", dark: "#33A1FF" };
+// How long the cone takes out to a louder level and back to a quieter one, in
+// ms: 3 of the time constants of Cone.swift's Ballistics, 25 and 55.
+const ATTACK = 75;
+const RELEASE = 165;
 
 // The windows that wait, by the name each gives the card it opens, for the card
 // to read who speaks from: the copies of a mod share its module.
@@ -96,6 +113,69 @@ async function now(n) {
   }
 }
 
+// The port speech answers on, wherever WOOFER_PORT moved it; null when it isn't
+// running.
+async function speechPort() {
+  try {
+    const out = await exec("woofer", ["status", "--json"]);
+    return JSON.parse(out.stdout).speech?.port ?? null;
+  } catch {
+    return null;
+  }
+}
+
+// How far, 0 to 1, a voice at `level` moves the cone: Cone.swift's travel for an
+// agent.
+const travel = (level) => Math.min(Math.max((45 * level - 32) / 12, 0), 1);
+
+// Whether the theme is a dark one: its text is light.
+function dark(t) {
+  const hex = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(t.foreground);
+  if (!hex) return settings().dark;
+  const [r, g, b] = hex.slice(1).map((c) => parseInt(c, 16));
+  return 0.299 * r + 0.587 * g + 0.114 * b > 127;
+}
+
+// The cone, `props.travel` of the way out, 0 to 1. A view of its own, so a level
+// redraws it and not the card; GPUI moves it between levels.
+class Cone extends View {
+  init(props) {
+    this.travel = props?.travel ?? 0;
+    this.duration = RELEASE;
+  }
+
+  update(props) {
+    this.duration = props.travel > this.travel ? ATTACK : RELEASE;
+    this.travel = props.travel;
+  }
+
+  render() {
+    const t = theme();
+    const blue = dark(t) ? BLUE.dark : BLUE.light;
+    const at = (part) => SILENT[part] + (PEAK[part] - SILENT[part]) * this.travel;
+    const motion = { duration: this.duration, easing: "ease-out" };
+    // A box about the cone's centre that grows and fades with the level.
+    const part = (id, radius, opacity) => {
+      const start = CONE / 2 - radius;
+      const el = div().id(id).absolute().left(start).top(start).w(radius * 2).h(radius * 2).opacity(opacity);
+      return ["left", "top", "width", "height", "opacity"].reduce((el, property) => el.transition(property, motion), el);
+    };
+    // The flare's 2 arcs, cut 36 degrees wide at 3 and 9 o'clock.
+    const flare = PathBuilder.stroke(at("flareWidth"))
+      .move_to("2.447%", "34.549%").arc_to("50%", "50%", 0, false, true, "97.553%", "34.549%")
+      .move_to("97.553%", "65.451%").arc_to("50%", "50%", 0, false, true, "2.447%", "65.451%")
+      .build();
+    const edge = BEZEL.radius + BEZEL.width / 2;
+    return div()
+      .relative()
+      .size(CONE)
+      .flex_none()
+      .child(div().absolute().left(CONE / 2 - edge).top(CONE / 2 - edge).size(edge * 2).rounded_full().border(BEZEL.width).border_color(blue))
+      .child(part("flare", at("flare"), at("flareOpacity")).child(globalThis.window.paint_path(flare, blue).size_full()))
+      .child(part("driver", at("driver"), at("driverOpacity")).rounded_full().bg(blue));
+  }
+}
+
 // One mod, three copies: what mod.open opens, which opens the window that waits
 // and goes; that window, empty, which follows woofer; and the card it opens.
 export default class WooferSpeaking extends View {
@@ -123,6 +203,9 @@ export default class WooferSpeaking extends View {
     this.waiting = [];
     // The window that opened this copy, where it's the card.
     this.from = null;
+    // The card's cone, and the socket that says how loud the voice is.
+    this.cone = null;
+    this.socket = null;
     if (checking()) return;
     const p = props() ?? {};
     if (p.card) {
@@ -136,6 +219,13 @@ export default class WooferSpeaking extends View {
         for (;;) {
           await this.from.next();
           cx.notify();
+        }
+      });
+      this.cone = cx.new(Cone);
+      cx.spawn(async (cx) => {
+        for (;;) {
+          await this.listen();
+          await cx.sleep(RELISTEN);
         }
       });
       return;
@@ -170,6 +260,34 @@ export default class WooferSpeaking extends View {
     this.hide();
     if (this.name) watchers.delete(this.name);
     this.tell();
+    const socket = this.socket;
+    this.socket = null;
+    await socket?.close();
+  }
+
+  // Moves the card's cone with the voice, as woofer's `/level` sends it while
+  // something sounds, until the socket ends or Herdr's window is out of sight:
+  // then the cone goes silent.
+  async listen() {
+    if (herdrWindow()?.visible === false) return;
+    const port = await speechPort();
+    if (!port) return;
+    let last = 0;
+    const move = (next) => {
+      if (next !== last) this.cone.set_props({ travel: next });
+      last = next;
+    };
+    try {
+      const socket = await WebSocket.connect(`ws://127.0.0.1:${port}/level`);
+      this.socket = socket;
+      while (herdrWindow()?.visible !== false) move(travel(JSON.parse(await socket.read()).level));
+    } catch {}
+    const socket = this.socket;
+    this.socket = null;
+    try {
+      move(0);
+      await socket?.close();
+    } catch {}
   }
 
   // Wakes each card waiting for a change, to draw it again.
@@ -309,7 +427,7 @@ export default class WooferSpeaking extends View {
         .cursor_pointer()
         .hover((st) => st.bg(t.hover))
         .on_click(() => run("pane.focus", { pane: a.pane })))
-      .child(div().size(8).rounded(4).flex_none().bg(t.accent))
+      .child(this.cone)
       .child(v_flex()
         .flex_1()
         .overflow_hidden()
