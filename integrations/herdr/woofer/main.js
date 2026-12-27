@@ -1,12 +1,13 @@
 // Which agent woofer speaks for, as a card like Herdr's own "finished" toast,
 // in the bottom right corner of Herdr's window, where its notifications show:
-// woofer's cone, moving with the voice, "<Program> speaking" over the agent's
-// space and tab. A kept window, empty and 0 by 0, so it takes no room in any
-// layout, waits on `woofer now --json --after <n>`, which answers as soon as
-// what woofer is doing changes, and opens the card while an agent speaks, but
-// not while you dictate. An agent is found by the label it gives itself, its
-// terminal's address, as one on another machine does, else by its process. A
-// click on the card shows the agent.
+// the toast's accent dot, "<Program> speaking" over the agent's space and tab,
+// and on the right woofer's cone, moving with the voice. A kept window, empty
+// and 0 by 0, so it takes no room in any layout, waits on
+// `woofer now --json --after <n>`, which answers as soon as what woofer is
+// doing changes, and opens the card while an agent speaks, but not while you
+// dictate. An agent is found by the label it gives itself, its terminal's
+// address, as one on another machine does, else by its process. A click on the
+// card shows the agent.
 
 import { View, div, PathBuilder } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
@@ -427,11 +428,12 @@ export default class WooferSpeaking extends View {
         .cursor_pointer()
         .hover((st) => st.bg(t.hover))
         .on_click(() => run("pane.focus", { pane: a.pane })))
-      .child(this.cone)
+      .child(div().size(8).rounded(4).flex_none().bg(t.accent))
       .child(v_flex()
         .flex_1()
         .overflow_hidden()
         .child(div().truncate().font_semibold().text_size(13).text_color(t.foreground).child(title))
-        .when(Boolean(where), (el) => el.child(div().truncate().text_size(12).text_color(t.muted).child(where))));
+        .when(Boolean(where), (el) => el.child(div().truncate().text_size(12).text_color(t.muted).child(where))))
+      .child(this.cone);
   }
 }
