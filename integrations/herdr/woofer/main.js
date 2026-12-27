@@ -1,12 +1,13 @@
 // Which agent woofer speaks for, as a card like Herdr's own "finished" toast,
-// in the bottom right corner of Herdr's window, where its notifications show:
-// woofer's cone, moving with the voice, "<Program> speaking" over the agent's
-// space and tab. A kept window, empty and 0 by 0, so it takes no room in any
-// layout, waits on `woofer now --json --after <n>`, which answers as soon as
-// what woofer is doing changes, and opens the card while an agent speaks, but
-// not while you dictate. An agent is found by the label it gives itself, its
-// terminal's address, as one on another machine does, else by its process. A
-// click on the card shows the agent.
+// in the bottom right corner of Herdr's window, where its notifications show: a
+// dot in Herdr's accent on the left, "<Program> speaking" over the agent's space
+// and tab, and woofer's cone on the right, moving with the voice. A kept window,
+// empty and 0 by 0, so it takes no room in any layout, waits on `woofer now
+// --json --after <n>`, which answers as soon as what woofer is doing changes,
+// and opens the card while an agent speaks, but not while you dictate. An agent
+// is found by the label it gives itself, its terminal's address, as one on
+// another machine does, else by its process. A click on the card shows the
+// agent.
 
 import { View, div, PathBuilder } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
@@ -35,14 +36,15 @@ const RETRY = 5000;
 // Herdr's window is out of sight.
 const RELISTEN = 1000;
 
-// The cone as the menu bar draws an agent speaking, from Cone.swift, in its 20
-// points: the bezel holds still, and the driver and the flare go from silent to
-// peak with the voice.
-const CONE = 20;
-const BEZEL = { radius: 9.05, width: 1.1 };
-const SILENT = { driver: 2.2, driverOpacity: 0.8, flare: 5.25, flareWidth: 0.9, flareOpacity: 0.75 };
-const PEAK = { driver: 4.45, driverOpacity: 1, flare: 6.75, flareWidth: 1, flareOpacity: 1 };
-const BLUE = { light: "#0056BE", dark: "#33A1FF" };
+// The cone as the menu bar draws an agent speaking, from Cone.swift, scaled
+// from its 20 points to sit beside the card's two lines of text. Strokes scale
+// lighter than radii so it reads refined rather than heavy at 32 px.
+const CONE = 32;
+const SCALE = CONE / 20;
+const STROKE = 1.25;
+const BEZEL = { radius: 9.05 * SCALE, width: 1.1 * STROKE };
+const SILENT = { driver: 2.2 * SCALE, driverOpacity: 0.8, flare: 5.25 * SCALE, flareWidth: 0.9 * STROKE, flareOpacity: 0.75 };
+const PEAK = { driver: 4.45 * SCALE, driverOpacity: 1, flare: 6.75 * SCALE, flareWidth: 1 * STROKE, flareOpacity: 1 };
 // How long the cone takes out to a louder level and back to a quieter one, in
 // ms: 3 of the time constants of Cone.swift's Ballistics, 25 and 55.
 const ATTACK = 75;
@@ -128,14 +130,6 @@ async function speechPort() {
 // agent.
 const travel = (level) => Math.min(Math.max((45 * level - 32) / 12, 0), 1);
 
-// Whether the theme is a dark one: its text is light.
-function dark(t) {
-  const hex = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(t.foreground);
-  if (!hex) return settings().dark;
-  const [r, g, b] = hex.slice(1).map((c) => parseInt(c, 16));
-  return 0.299 * r + 0.587 * g + 0.114 * b > 127;
-}
-
 // The cone, `props.travel` of the way out, 0 to 1. A view of its own, so a level
 // redraws it and not the card; GPUI moves it between levels.
 class Cone extends View {
@@ -150,8 +144,7 @@ class Cone extends View {
   }
 
   render() {
-    const t = theme();
-    const blue = dark(t) ? BLUE.dark : BLUE.light;
+    const accent = theme().accent;
     const at = (part) => SILENT[part] + (PEAK[part] - SILENT[part]) * this.travel;
     const motion = { duration: this.duration, easing: "ease-out" };
     // A box about the cone's centre that grows and fades with the level.
@@ -169,10 +162,12 @@ class Cone extends View {
     return div()
       .relative()
       .size(CONE)
+      .mr(4)
+      .opacity(0.65)
       .flex_none()
-      .child(div().absolute().left(CONE / 2 - edge).top(CONE / 2 - edge).size(edge * 2).rounded_full().border(BEZEL.width).border_color(blue))
-      .child(part("flare", at("flare"), at("flareOpacity")).child(globalThis.window.paint_path(flare, blue).size_full()))
-      .child(part("driver", at("driver"), at("driverOpacity")).rounded_full().bg(blue));
+      .child(div().absolute().left(CONE / 2 - edge).top(CONE / 2 - edge).size(edge * 2).rounded_full().border(BEZEL.width).border_color(accent))
+      .child(part("flare", at("flare"), at("flareOpacity")).child(globalThis.window.paint_path(flare, accent).size_full()))
+      .child(part("driver", at("driver"), at("driverOpacity")).rounded_full().bg(accent));
   }
 }
 
@@ -427,11 +422,12 @@ export default class WooferSpeaking extends View {
         .cursor_pointer()
         .hover((st) => st.bg(t.hover))
         .on_click(() => run("pane.focus", { pane: a.pane })))
-      .child(this.cone)
+      .child(div().size(8).rounded(4).flex_none().bg(t.accent))
       .child(v_flex()
         .flex_1()
         .overflow_hidden()
         .child(div().truncate().font_semibold().text_size(13).text_color(t.foreground).child(title))
-        .when(Boolean(where), (el) => el.child(div().truncate().text_size(12).text_color(t.muted).child(where))));
+        .when(Boolean(where), (el) => el.child(div().truncate().text_size(12).text_color(t.muted).child(where))))
+      .child(this.cone);
   }
 }
