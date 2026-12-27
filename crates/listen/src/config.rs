@@ -49,10 +49,10 @@ impl Key {
 }
 
 /// What dictation is spelled in. Ultra hears 25 languages, tells them apart
-/// itself and can't be told one, so there is no list; English keeps it to
-/// the letters English is spelled in, so a short word it takes for another
-/// language, as "stop" for "Стоп", is heard as the likeliest English
-/// spelling.
+/// itself and can't be told one, so there is no list. English keeps it to
+/// the letters English and the vocabulary's terms are spelled in, so a
+/// short word it takes for another language, as "stop" for "Стоп", is
+/// heard as the likeliest English spelling.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Language {

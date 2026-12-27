@@ -128,6 +128,25 @@ fn kept_to_english_a_short_dictation_is_spelled_in_its_letters() {
     }
 }
 
+/// Kept to English, the letters of the vocabulary's terms are heard as
+/// they are in any language, and only while they are its terms.
+#[test]
+#[ignore = "needs the Core ML model"]
+fn kept_to_english_a_vocabulary_s_letters_are_still_heard() {
+    let mut engine = engine();
+    engine.bias(&Vocabulary::default());
+    let mut heard = |language, vocabulary: &str| {
+        engine.keep_to(language);
+        engine.bias(&Vocabulary::parse(vocabulary));
+        hear(&mut engine, "accent");
+        engine.reread().unwrap().expect("heard again")
+    };
+    let any = heard(Language::Any, "");
+    let term = any.trim().trim_end_matches('.');
+    assert_eq!(heard(Language::English, term), any);
+    assert_eq!(heard(Language::English, "").trim(), said("accent").trim());
+}
+
 /// `samples` heard with its words wanted as they come or not: what the
 /// stream gave, what `finish` did, and the second hearing.
 fn watched(engine: &mut Ultra, samples: &[f32], on: bool) -> (String, String, Option<String>) {

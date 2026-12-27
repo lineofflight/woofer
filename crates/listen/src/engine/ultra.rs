@@ -19,7 +19,8 @@
 //! Ultra tells the languages apart itself and can't be told one. A short
 //! stretch it can take for another, and then spells an English word in
 //! Cyrillic. Kept to English (`Ultra::keep_to`), a whole pass picks only
-//! pieces English is spelled with. The stream picks any: it is shown while
+//! pieces English is spelled with, or the vocabulary's terms are, so a
+//! name in it keeps its letters. The stream picks any: it is shown while
 //! you speak, and is all that `woofer transcribe` has.
 
 use super::bias::{self, Joint, Pending, Probs, Terms, Token};
@@ -35,6 +36,7 @@ pub use common::coreml::Placement;
 use objc2::rc::{Retained, autoreleasepool};
 use objc2_core_ml::{MLComputeUnits, MLModel, MLMultiArray};
 use objc2_foundation::NSString;
+use std::collections::HashSet;
 use std::path::Path;
 use std::time::Instant;
 
@@ -65,6 +67,10 @@ pub struct Ultra {
     net: Net,
     pieces: Vec<String>,
     pending: Pending<Step>,
+    /// What is heard, and the letters of the vocabulary's terms, which
+    /// English is spelled with too.
+    language: Language,
+    named: HashSet<char>,
     /// Dictations are heard again whole.
     reread: bool,
     /// The words are wanted as they come, so the stream runs; while
@@ -106,6 +112,8 @@ pub fn load(models: &Path, reread: bool) -> Result<Ultra> {
         net,
         pieces,
         pending,
+        language: Language::Any,
+        named: HashSet::new(),
         reread,
         preview: true,
         whole: Vec::new(),
@@ -132,11 +140,17 @@ struct Heard {
 }
 
 impl Ultra {
-    /// Hear `language` from now on: English alone, in the letters it is
-    /// spelled in, or any.
+    /// Hear `language` from now on: English alone, in the letters it and
+    /// the vocabulary's terms are spelled in, or any.
     pub fn keep_to(&mut self, language: Language) {
-        self.net.allowed = match language {
-            Language::English => Some(self.pieces.iter().map(|piece| english(piece)).collect()),
+        self.language = language;
+        self.allow();
+    }
+
+    /// Let the net pick what `language` and the vocabulary allow.
+    fn allow(&mut self) {
+        self.net.allowed = match self.language {
+            Language::English => Some(spelled(&self.pieces, &self.named)),
             Language::Any => None,
         };
     }
@@ -261,6 +275,8 @@ impl Recognizer for Ultra {
 
     fn bias(&mut self, vocabulary: &Vocabulary) {
         self.pending = Pending::new(Terms::compile(vocabulary, &self.pieces), bias::BOOST);
+        self.named = named(vocabulary);
+        self.allow();
     }
 
     fn preview(&mut self, on: bool) {
@@ -375,16 +391,35 @@ fn split(audio: &[f32]) -> Vec<&[f32]> {
     pieces
 }
 
+/// Which of `pieces` English is spelled with, the letters `named` counted
+/// among its own.
+fn spelled(pieces: &[String], named: &HashSet<char>) -> Vec<bool> {
+    pieces.iter().map(|piece| english(piece, named)).collect()
+}
+
+/// The letters `vocabulary`'s terms are written in, in either case, as the
+/// recogniser writes a name it has never seen in lower case.
+fn named(vocabulary: &Vocabulary) -> HashSet<char> {
+    vocabulary
+        .terms()
+        .iter()
+        .flat_map(|term| [term.clone(), term.to_lowercase(), term.to_uppercase()])
+        .flat_map(|term| term.chars().collect::<Vec<_>>())
+        .collect()
+}
+
 /// Whether English is spelled with `piece`: ASCII, the accented letters of
-/// its loan words, as in "fiancé", and the pound and euro signs, but no
-/// marker, as `<unk>` is. Without the accents "fiancé" is heard as
-/// "fiancet".
-fn english(piece: &str) -> bool {
+/// its loan words, as in "fiancé", the pound and euro signs, and the
+/// letters `named`, but no marker, as `<unk>` is. Without the accents
+/// "fiancé" is heard as "fiancet".
+fn english(piece: &str, named: &HashSet<char>) -> bool {
     let marker = piece.len() > 1 && piece.starts_with('<') && piece.ends_with('>');
     !marker
-        && piece
-            .chars()
-            .all(|c| c.is_ascii() || matches!(c, '£' | '€' | 'À'..='Ö' | 'Ø'..='ö' | 'ø'..='ÿ'))
+        && piece.chars().all(|c| {
+            c.is_ascii()
+                || matches!(c, '£' | '€' | 'À'..='Ö' | 'Ø'..='ö' | 'ø'..='ÿ')
+                || named.contains(&c)
+        })
 }
 
 /// The likeliest of the joint's best `ids`, by their `logits`, that is
@@ -656,18 +691,43 @@ mod tests {
 
     #[test]
     fn english_is_spelled_in_its_own_letters_digits_and_signs() {
+        let none = HashSet::new();
         for piece in [
             " the", "'s", "ing", " 10", "%", "?", " £", "€", "-", "é", " façade",
         ] {
-            assert!(english(piece), "{piece:?}");
+            assert!(english(piece, &none), "{piece:?}");
         }
         for piece in [" Да", "ом", " και", "ł", "ă", "ž", "×"] {
-            assert!(!english(piece), "{piece:?}");
+            assert!(!english(piece, &none), "{piece:?}");
         }
         for marker in ["<unk>", "<pad>", "<|de|>", "<|nospeech|>"] {
-            assert!(!english(marker), "{marker:?} is no word");
+            assert!(!english(marker, &none), "{marker:?} is no word");
         }
-        assert!(english("<"), "a sign, no marker");
+        assert!(english("<", &none), "a sign, no marker");
+    }
+
+    /// A name in the vocabulary keeps the letters it is written in, in
+    /// either case, and no others are let in with them.
+    #[test]
+    fn the_vocabulary_s_letters_are_allowed_in_english() {
+        let pieces = [
+            " the", "İ", "lk", " İl", "ł", " Š", "š", "ž", " Да", "<unk>",
+        ];
+        let pieces = pieces.map(String::from);
+        let allowed = |vocabulary: &str| {
+            let allowed = spelled(&pieces, &named(&Vocabulary::parse(vocabulary)));
+            let kept = pieces.iter().zip(allowed).filter(|(_, allowed)| *allowed);
+            kept.map(|(piece, _)| piece.as_str()).collect::<Vec<_>>()
+        };
+        assert_eq!(allowed(""), [" the", "lk"]);
+        assert_eq!(allowed("Herdr: herder"), [" the", "lk"]);
+        assert_eq!(allowed("İlyas\nİlker: ilker"), [" the", "İ", "lk", " İl"]);
+        assert_eq!(allowed("Łukasz, Škoda"), [" the", "lk", "ł", " Š", "š"]);
+        assert_eq!(
+            allowed("Herdr: да, ~ž"),
+            [" the", "lk"],
+            "how a term is misheard is not how it is spelled"
+        );
     }
 
     #[test]
