@@ -35,8 +35,8 @@ public struct MuteChoice: Equatable {
         self.argument = argument
     }
 
-    /// What the submenu offers before any mute is remembered: until
-    /// morning only from 18:00 to 05:00, when that is a night away.
+    /// What the submenu always offers: until morning only from 18:00 to
+    /// 05:00, when that is a night away.
     static func usual(now: Date, calendar: Calendar) -> [MuteChoice] {
         var choices = [
             MuteChoice(title: "5 minutes", argument: "5m"),
@@ -59,15 +59,16 @@ public enum MuteItem: Equatable {
     case untilUnmuted
 }
 
-/// The Mute submenu: the last mutes asked for, `recent`, newest first,
-/// then the usual ones, each once, 5 in all; Until…; and, under a
-/// separator, Until unmuted.
+/// The Mute submenu: the usual mutes, which never move, then under a
+/// separator Until… and the last other ones asked for, `recent`, newest
+/// first, each once, 3 at most; and, under another, Until unmuted.
 public func muteItems(recent: [MuteChoice], now: Date = Date(), calendar: Calendar = .current) -> [MuteItem] {
-    var choices: [MuteChoice] = []
-    for choice in recent + MuteChoice.usual(now: now, calendar: calendar) where !choices.contains(where: { $0.argument == choice.argument }) {
-        choices.append(choice)
+    let usual = MuteChoice.usual(now: now, calendar: calendar)
+    var own: [MuteChoice] = []
+    for choice in recent where !(usual + own).contains(where: { $0.argument == choice.argument }) {
+        own.append(choice)
     }
-    return choices.prefix(5).map(MuteItem.choice) + [.untilTime, .separator, .untilUnmuted]
+    return usual.map(MuteItem.choice) + [.separator, .untilTime] + own.prefix(3).map(MuteItem.choice) + [.separator, .untilUnmuted]
 }
 
 /// What the You tab's Dictation switch shows: whether it is on, whether
