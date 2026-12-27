@@ -2086,7 +2086,7 @@ pub(crate) mod tests {
     use crate::learn::{Extract, Learner};
     use crate::secure::{Held, Secure};
     use crate::terminal::{Sent, Terminal};
-    use crate::trigger::HOLD;
+    use crate::trigger::{DOUBLE, HOLD};
     use crate::turn;
     use anyhow::Context;
     use anyhow::Result;
@@ -2426,9 +2426,23 @@ pub(crate) mod tests {
     }
 
     fn press(s: &mut Session, held: Duration) {
-        let t = Instant::now();
+        let t = next_press(s);
         s.key(KeyEvent::Down, t);
         s.key(KeyEvent::Up, t + held);
+    }
+
+    /// When the key goes down next: now, or, to stop a tapped dictation,
+    /// well after the tap came up. A loaded machine takes a while to start
+    /// one, and now could then be soon enough after the tap to make it a
+    /// double tap, live mode's.
+    fn next_press(s: &Session) -> Instant {
+        let tapped = s.trigger.recording() && !s.trigger.key_down();
+        let after = if tapped {
+            HOLD + DOUBLE
+        } else {
+            Duration::ZERO
+        };
+        Instant::now() + after
     }
 
     /// Records a word, then silence, and keeps whether the start sound had
@@ -2736,7 +2750,7 @@ pub(crate) mod tests {
         press(&mut s, Duration::from_millis(100));
         s.tick();
         s.tick();
-        let t = Instant::now();
+        let t = next_press(&s);
         s.key(KeyEvent::Down, t);
         past_the_tail(&mut s);
         assert!(s.current.is_none(), "still in its tail");
@@ -4896,7 +4910,7 @@ pub(crate) mod tests {
         press(&mut s, Duration::from_millis(100));
         s.tick();
         s.tick();
-        let t = Instant::now();
+        let t = next_press(&s);
         s.key(KeyEvent::Down, t);
         assert!(
             s.recording.load(Ordering::SeqCst),
@@ -5721,7 +5735,7 @@ pub(crate) mod tests {
         press(&mut s, Duration::from_millis(100));
         s.tick();
         s.tick();
-        let t = Instant::now();
+        let t = next_press(&s);
         s.key(KeyEvent::Down, t);
         assert_eq!(typed_now(&typed), "");
         assert!(

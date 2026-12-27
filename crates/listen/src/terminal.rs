@@ -21,17 +21,24 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
+/// `secs` for a command to answer in, and far longer in a test: a script
+/// just written, as stands in for one there, takes macOS about 400 ms to
+/// check as it first runs, more on a loaded machine.
+const fn deadline(secs: u64) -> Duration {
+    Duration::from_secs(if cfg!(test) { 30 } else { secs })
+}
+
 /// The longest the terminal with focus is looked for: in about 60 ms both
 /// apps have told it.
-const FIND: Duration = Duration::from_secs(1);
+const FIND: Duration = deadline(1);
 /// The longest Herdr's core has to greet, before it has any words.
-const GREET: Duration = Duration::from_secs(2);
+const GREET: Duration = deadline(2);
 /// The longest it has to send them: it holds them for a draft left
 /// unfinished, 60 s after its last key unless set otherwise, and then
 /// watches a few seconds for the program to start.
 const HELD: Duration = Duration::from_secs(90);
 /// The longest each of Rex's commands has.
-const TYPE: Duration = Duration::from_secs(2);
+const TYPE: Duration = deadline(2);
 /// Between the text and Return, so the program takes them apart.
 const PAUSE: Duration = Duration::from_millis(30);
 
@@ -495,7 +502,7 @@ mod tests {
             )
         }
 
-        const OK: &str = r#"echo '{"method":"note"}'; echo '{"id":2,"jsonrpc":"2.0","result":{"turn":3}}'; sleep 5"#;
+        const OK: &str = r#"echo '{"method":"note"}'; echo '{"id":2,"jsonrpc":"2.0","result":{"turn":3}}'; exec sleep 60"#;
 
         /// The words go to the focused terminal as the core's input, whole
         /// and as one line, and never as an argument.
@@ -505,7 +512,7 @@ mod tests {
             let herdr = apps.herdr(OK);
             let started = Instant::now();
             assert_eq!(apps.send(herdr, 0, "Say \"hi\"\nto it.", true), Sent::Yes);
-            assert!(started.elapsed() < Duration::from_secs(4), "not let go");
+            assert!(started.elapsed() < Duration::from_secs(30), "not let go");
             let input = apps.kept("input");
             let told: Vec<Value> = input
                 .lines()
