@@ -2,8 +2,7 @@ import Foundation
 import Testing
 @testable import WooferMenuBarKit
 
-/// As woofer prints it on a Mac: no language among dictation's, as one
-/// model hears every language there.
+/// As woofer prints it.
 let sampleConfig = """
 {
   "file": "~/.config/woofer/config.toml",
@@ -19,6 +18,7 @@ let sampleConfig = """
   },
   "dictation": {
     "key": {"value": "right-command", "help": "tap or hold to dictate", "choices": [{"id": "right-command", "label": "Right Command"}, {"id": "right-option", "label": "Right Option"}]},
+    "language": {"value": "any", "help": "any of 25 languages, or English spelling only", "choices": [{"id": "any", "label": "Any language"}, {"id": "english", "label": "English"}]},
     "sounds": {"value": true, "help": "a sound as dictation starts and stops"},
     "background": {"volume": {"value": 30, "help": "how loud the Mac's other sound plays while you dictate, as a percentage of your volume", "min": 0, "max": 100, "step": 5}},
     "history": {"value": true, "help": "keeps the last 10 for woofer history; off forgets them"},
@@ -39,6 +39,8 @@ let sampleConfig = """
         #expect(config.speech.volume.step == 0.05)
         #expect(config.dictation.key.value == "right-command")
         #expect(config.dictation.key.choices.map(\.label) == ["Right Command", "Right Option"])
+        #expect(config.dictation.language?.value == "any")
+        #expect(config.dictation.language?.choices.map(\.label) == ["Any language", "English"])
         #expect(config.dictation.sounds.value == true)
         #expect(config.dictation.background.volume.value == 30)
         #expect(config.dictation.background.volume.range == 0...100)
@@ -46,6 +48,13 @@ let sampleConfig = """
         #expect(config.dictation.history.help.hasPrefix("keeps"))
         #expect(config.dictation.learnVocabulary?.value == false)
         #expect(config.dictation.learnVocabulary?.help.contains("AGENTS.md") == true)
+    }
+
+    /// A woofer from before dictation could be kept to English offers no
+    /// such setting.
+    @Test func theLanguageIsOfferedOnlyByAWooferThatHasIt() throws {
+        let older = sampleConfig.replacingOccurrences(of: "\"language\": {", with: "\"other\": {")
+        #expect(try Config.decode(older).dictation.language == nil)
     }
 
     /// A woofer from before it learned vocabularies offers no such
@@ -149,6 +158,7 @@ let sampleConfig = """
         #expect(Change.speechQuietHours(.night).arguments == ["config", "set", "speech.quiet_hours", "22:00-07:00"])
         #expect(Change.speechQuietHours(nil).arguments == ["config", "set", "speech.quiet_hours", "off"])
         #expect(Change.dictationKey("right-option").arguments == ["config", "set", "dictation.key", "right-option"])
+        #expect(Change.dictationLanguage("english").arguments == ["config", "set", "dictation.language", "english"])
         #expect(Change.dictationSounds(false).arguments == ["config", "set", "dictation.sounds", "false"])
         #expect(Change.dictationBackgroundVolume(0).arguments == ["config", "set", "dictation.background.volume", "0"])
         #expect(Change.dictationHistory(true).arguments == ["config", "set", "dictation.history", "true"])

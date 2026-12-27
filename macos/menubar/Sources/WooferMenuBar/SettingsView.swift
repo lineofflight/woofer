@@ -133,8 +133,8 @@ struct AgentsTab: View {
 }
 
 /// Dictation's switch, with the permissions it needs under it while one is
-/// missing, then the key, the volume while you dictate, the
-/// sound, history and, where woofer offers them, learning a project's
+/// missing, then the key, the volume while you dictate, the sound, history
+/// and, where woofer offers them, the language, learning a project's
 /// vocabulary and the apps dictation types into, grayed out while the
 /// switch is off.
 struct YouTab: View {
@@ -173,6 +173,18 @@ struct YouTab: View {
                         }
                         .labelsHidden()
                         .fixedSize()
+                    }
+                    if let language = config.dictation.language {
+                        Row("Language:", help: language.help) {
+                            Picker("Language", selection: Binding(
+                                get: { model.language },
+                                set: { model.language = $0; model.change(.dictationLanguage($0)) }
+                            )) {
+                                ForEach(language.choices) { Text($0.label).tag($0.id) }
+                            }
+                            .labelsHidden()
+                            .fixedSize()
+                        }
                     }
                     Row("Background volume:", help: config.dictation.background.volume.help) {
                         HStack {

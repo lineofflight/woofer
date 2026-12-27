@@ -4,8 +4,7 @@ import Foundation
 /// and dictation's, each with its value, its help line and its choices
 /// or range, so the Settings window offers what `woofer config` does. The
 /// character agents speak in, which only `woofer config set` changes, is
-/// left out. There is no language to pick: on a Mac one model hears
-/// every language.
+/// left out.
 public struct Config: Decodable, Equatable {
     public let file: String
     public let speech: Speech
@@ -25,6 +24,9 @@ public struct Config: Decodable, Equatable {
 
     public struct Dictation: Decodable, Equatable {
         public let key: ChoiceSetting
+        /// Any language, or English spelling alone: none from a woofer
+        /// before it could be kept to English.
+        public let language: ChoiceSetting?
         public let sounds: BoolSetting
         public let background: Background
         public let history: BoolSetting
@@ -41,7 +43,7 @@ public struct Config: Decodable, Equatable {
         }
 
         private enum CodingKeys: String, CodingKey {
-            case key, sounds, background, history
+            case key, language, sounds, background, history
             case learnVocabulary = "learn_vocabulary"
             case apps
         }
@@ -236,6 +238,7 @@ public enum Change: Equatable {
     /// Nil turns them off.
     case speechQuietHours(QuietHours?)
     case dictationKey(String)
+    case dictationLanguage(String)
     case dictationSounds(Bool)
     case dictationBackgroundVolume(Int)
     case dictationHistory(Bool)
@@ -250,6 +253,7 @@ public enum Change: Equatable {
         case .speechVolume(let level): ("speech.volume", Change.number(level))
         case .speechQuietHours(let hours): ("speech.quiet_hours", hours?.written ?? "off")
         case .dictationKey(let key): ("dictation.key", key)
+        case .dictationLanguage(let language): ("dictation.language", language)
         case .dictationSounds(let on): ("dictation.sounds", String(on))
         case .dictationBackgroundVolume(let percent): ("dictation.background.volume", String(percent))
         case .dictationHistory(let on): ("dictation.history", String(on))
