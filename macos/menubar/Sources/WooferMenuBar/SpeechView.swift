@@ -4,11 +4,15 @@ import WooferMenuBarKit
 /// Speech's line at the top of the dropdown, as Tailscale draws its
 /// own: the title in the menu's font, a smaller line under it saying how
 /// it is, and a switch on the right (`PillSwitch`), inset as a menu's
-/// words are. The app keeps one, so a flipped switch finishes sliding
-/// across a rebuild.
+/// words are.
 final class SpeechView: NSView {
     /// Told the switch's new position when it is flipped.
     var onFlip: (Bool) -> Void = { _ in }
+    /// Whether a click does nothing, as the last one is still being done.
+    var isHeld: Bool {
+        get { toggle.isHeld }
+        set { toggle.isHeld = newValue }
+    }
     private let title = NSTextField(labelWithString: "Speech")
     private let subtitle = NSTextField(labelWithString: "")
     private let toggle = PillSwitch()
