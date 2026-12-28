@@ -324,7 +324,9 @@ async fn initialize_lists_speak_and_instructions() {
     let info = client.peer_info().unwrap().clone();
     let instructions = info.instructions.as_ref().unwrap();
     assert_eq!(info.server_info.as_ref().unwrap().name, "woofer");
-    assert!(instructions.contains("call `say` before anything else"));
+    assert!(instructions.contains("call `say` before you write anything"));
+    assert!(instructions.contains("a quick lookup, read or command, do that first and speak once"));
+    assert!(instructions.contains("Only if the work is complex or will take noticeable time"));
     assert!(instructions.contains("never speak more than twice in a turn"));
     assert!(instructions.contains(mcp::PERSONA));
     assert!(instructions.contains("Do not mention the tool."));
