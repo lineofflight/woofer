@@ -82,7 +82,8 @@ public struct SpeechSwitch: Equatable {
 
 /// The switch for `status`, nil when `woofer status` did not answer, while
 /// `turning` it on or off, or nil when nothing is: on unless agents are
-/// muted, and held while `woofer unmute` or `mute` runs. Woofer not
+/// muted, and held while `woofer unmute` or `mute` runs, already saying
+/// what it was flipped to, as they are too quick for more. Woofer not
 /// running or not answering is said once, further down the dropdown, not
 /// here.
 public func speechSwitch(status: Status?, turning: Bool?) -> SpeechSwitch {
@@ -90,7 +91,7 @@ public func speechSwitch(status: Status?, turning: Bool?) -> SpeechSwitch {
         return SpeechSwitch(on: false, enabled: false, subtitle: "Off")
     }
     if let turning {
-        return SpeechSwitch(on: turning, enabled: false, subtitle: turning ? "Unmuting…" : "Muting…")
+        return SpeechSwitch(on: turning, enabled: false, subtitle: turning ? "On" : "Muted")
     }
     guard status.muted else {
         return SpeechSwitch(on: true, enabled: true, subtitle: "On")
