@@ -39,9 +39,6 @@ pub struct Info {
     /// When a mute until a time of day ends, in seconds since 1970.
     #[serde(default)]
     pub unmute_at: Option<u64>,
-    /// Whether quiet hours are what mutes.
-    #[serde(default)]
-    pub quiet_hours: bool,
     #[serde(default)]
     pub agents: Vec<AgentRow>,
 }
@@ -166,7 +163,6 @@ mod tests {
                 muted: false,
                 unmute_in_secs: None,
                 unmute_at: None,
-                quiet_hours: false,
                 agents: vec![],
             }
         );

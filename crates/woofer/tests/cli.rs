@@ -269,7 +269,7 @@ fn config_set_writes_a_setting_that_get_reads_back() {
     assert_eq!(
         run(home.path(), &["config", "get"]).0,
         format!(
-            "speech.voice = \"charles\"\nspeech.volume = 0.5\nspeech.quiet_hours = \"off\"\nspeech.character = \"{}\"\ndictation.key = \"right-option\"\ndictation.language = \"any\"\ndictation.sounds = true\ndictation.background.volume = 20\ndictation.history = true\ndictation.learn_vocabulary = false\ndictation.apps = []\n",
+            "speech.voice = \"charles\"\nspeech.volume = 0.5\nspeech.character = \"{}\"\ndictation.key = \"right-option\"\ndictation.language = \"any\"\ndictation.sounds = true\ndictation.background.volume = 20\ndictation.history = true\ndictation.learn_vocabulary = false\ndictation.apps = []\n",
             say::mcp::PERSONA,
         )
     );
@@ -301,7 +301,7 @@ fn config_set_refuses_what_a_setting_cannot_take_and_leaves_the_file() {
     assert_eq!((stdout.as_str(), code), ("", Some(1)));
     assert_eq!(
         stderr,
-        "woofer: no setting \"colour\"; the settings are speech.voice, speech.volume, speech.quiet_hours, speech.character, dictation.key, dictation.language, dictation.sounds, dictation.background.volume, dictation.history, dictation.learn_vocabulary, dictation.apps\n"
+        "woofer: no setting \"colour\"; the settings are speech.voice, speech.volume, speech.character, dictation.key, dictation.language, dictation.sounds, dictation.background.volume, dictation.history, dictation.learn_vocabulary, dictation.apps\n"
     );
 }
 
@@ -320,10 +320,7 @@ fn config_get_json_shows_every_setting_and_what_it_can_be() {
         keys.sort();
         keys
     };
-    assert_eq!(
-        keys("speech"),
-        ["character", "quiet_hours", "voice", "volume"]
-    );
+    assert_eq!(keys("speech"), ["character", "voice", "volume"]);
     assert_eq!(
         keys("dictation"),
         [
@@ -741,7 +738,7 @@ async fn say_starts_with_a_setting_it_no_longer_has_in_its_file() {
     let home = tempfile::tempdir().unwrap();
     let config = home.path().join(".config/woofer");
     std::fs::create_dir_all(&config).unwrap();
-    let text = "voice = \"eve\"\n[speech]\nsounds = false\nvoice = \"michael\"\n";
+    let text = "voice = \"eve\"\n[speech]\nsounds = false\nquiet_hours = \"22:00-07:00\"\nvoice = \"michael\"\n";
     std::fs::write(config.join("config.toml"), text).unwrap();
     let log = home.path().join("log");
     let daemon = serve_only_logging(home.path(), std::fs::File::create(&log).unwrap().into()).await;
@@ -752,6 +749,7 @@ async fn say_starts_with_a_setting_it_no_longer_has_in_its_file() {
     assert_eq!(health["voice"], "michael", "the rest of the file counts");
     let log = std::fs::read_to_string(log).unwrap();
     for warning in [
+        "speech.quiet_hours: unknown key, ignored",
         "speech.sounds: unknown key, ignored",
         "voice: unknown key, ignored",
     ] {

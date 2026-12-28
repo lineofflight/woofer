@@ -3,8 +3,8 @@ import Testing
 @testable import WooferMenuBarKit
 
 @Suite struct MenuTests {
-    func status(running: Bool = true, muted: Bool = false, dictation: DictationState = .on, live: Bool = false, recent: [MuteChoice] = [], quietUntil: String? = nil, mutedUntil: String? = nil, grants: Grants? = nil) -> Status {
-        Status(running: running, muted: muted, dictation: dictation, live: live, recentMutes: recent, quietUntil: quietUntil, mutedUntil: mutedUntil, grants: grants)
+    func status(running: Bool = true, muted: Bool = false, dictation: DictationState = .on, live: Bool = false, recent: [MuteChoice] = [], mutedUntil: String? = nil, grants: Grants? = nil) -> Status {
+        Status(running: running, muted: muted, dictation: dictation, live: live, recentMutes: recent, mutedUntil: mutedUntil, grants: grants)
     }
 
     let off = MenuEntry.live(LiveSwitch(on: false, enabled: true, subtitle: "Off"))
@@ -85,11 +85,6 @@ import Testing
     @Test func aTimedMuteSaysUntilWhenAboveUnmute() {
         let entries = dropdown(status: status(muted: true, mutedUntil: "14:30"), history: [])
         #expect(entries[2...3] == [.disabled("Muted until 14:30"), .unmute])
-    }
-
-    @Test func quietHoursSayUntilWhenAboveUnmute() {
-        let entries = dropdown(status: status(muted: true, quietUntil: "07:00"), history: [])
-        #expect(entries[2...3] == [.disabled("Quiet hours until 07:00"), .unmute])
     }
 
     /// Stopped, or `woofer status` not answering: each says which.

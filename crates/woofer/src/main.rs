@@ -217,8 +217,7 @@ enum HerdrAction {
 enum ConfigAction {
     /// Print a setting's value, or every one's as TOML.
     Get {
-        /// The setting: speech.voice, speech.volume, speech.quiet_hours,
-        /// speech.character,
+        /// The setting: speech.voice, speech.volume, speech.character,
         /// dictation.key, dictation.language, dictation.sounds,
         /// dictation.background.volume, dictation.history,
         /// dictation.learn_vocabulary or dictation.apps.
@@ -231,9 +230,8 @@ enum ConfigAction {
     Set {
         /// The setting, as get takes it.
         key: String,
-        /// Its new value; "" puts the default character back, off ends
-        /// the quiet hours, which 22:00-07:00 sets. "Herdr, Zed" keeps
-        /// dictation to those apps; "" lets it into any.
+        /// Its new value; "" puts the default character back.
+        /// "Herdr, Zed" keeps dictation to those apps; "" lets it into any.
         #[arg(allow_hyphen_values = true)]
         value: String,
     },
