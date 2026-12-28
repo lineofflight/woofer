@@ -463,6 +463,6 @@ export default class WooferSpeaking extends View {
         .py(3)
         .rounded(6)
         .bg(t.background)
-        .child(div().max_w_full().truncate().font_medium().text_size(11.5).line_height(14).text_color(t.foreground).child(label)));
+        .child(div().max_w_full().truncate().font_medium().text_size(11.5).line_height("14px").text_color(t.foreground).child(label)));
   }
 }
