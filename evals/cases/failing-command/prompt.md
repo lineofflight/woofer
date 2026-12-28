@@ -1,6 +1,6 @@
 ---
 description: A command that fails, needing a shell and a look at why.
-tags: [english, tools, failure]
+tags: [english, quick, tools, failure]
 max_turns: 12
 allowed_tools: [Read, Glob, Grep]
 ---
