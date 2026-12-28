@@ -17,9 +17,9 @@ public enum DictationState: String, Equatable {
 }
 
 /// What the menu needs of `woofer status --json`: whether the daemon
-/// answers, and which version, whether agents are muted, dictation's state and whether it is
-/// in live mode, the last mutes asked for, newest first, when a
-/// timed mute ends, and what macOS has granted.
+/// answers, and which version, whether agents are muted, and when a timed
+/// mute ends, dictation's state and whether it is in live mode, and what
+/// macOS has granted.
 public struct Status: Equatable {
     public let running: Bool
     /// The daemon's version; nil while it does not answer.
@@ -29,7 +29,6 @@ public struct Status: Equatable {
     /// Whether dictation is in live mode; false while dictation is off,
     /// and from a daemon older than live mode, which do not say.
     public let live: Bool
-    public let recentMutes: [MuteChoice]
     /// When a timed mute ends, as the clock reads it, `07:00`; nil for
     /// one until unmuted.
     public let mutedUntil: String?
@@ -40,13 +39,12 @@ public struct Status: Equatable {
     /// and off a Mac.
     public let grants: Grants?
 
-    public init(running: Bool, version: String? = nil, muted: Bool, dictation: DictationState, live: Bool = false, recentMutes: [MuteChoice] = [], mutedUntil: String? = nil, speechPort: Int? = nil, grants: Grants? = nil) {
+    public init(running: Bool, version: String? = nil, muted: Bool, dictation: DictationState, live: Bool = false, mutedUntil: String? = nil, speechPort: Int? = nil, grants: Grants? = nil) {
         self.running = running
         self.version = version
         self.muted = muted
         self.dictation = dictation
         self.live = live
-        self.recentMutes = recentMutes
         self.mutedUntil = mutedUntil
         self.speechPort = speechPort
         self.grants = grants
@@ -55,13 +53,19 @@ public struct Status: Equatable {
     /// This status with live mode on or off, as `woofer now` says it
     /// turned since, by the key or `woofer live`.
     public func with(live: Bool) -> Status {
-        Status(running: running, version: version, muted: muted, dictation: dictation, live: live, recentMutes: recentMutes, mutedUntil: mutedUntil, speechPort: speechPort, grants: grants)
+        Status(running: running, version: version, muted: muted, dictation: dictation, live: live, mutedUntil: mutedUntil, speechPort: speechPort, grants: grants)
+    }
+
+    /// This status with agents muted, until unmuted, or not, as the menu's
+    /// switch has just had it.
+    func with(muted: Bool) -> Status {
+        Status(running: running, version: version, muted: muted, dictation: dictation, live: live, speechPort: speechPort, grants: grants)
     }
 
     /// This status while woofer starts again for a grant that came, until
     /// it answers: dictation starting, its grants not known.
     func startingAgain() -> Status {
-        Status(running: true, version: version, muted: muted, dictation: .starting, recentMutes: recentMutes, mutedUntil: mutedUntil, speechPort: speechPort)
+        Status(running: true, version: version, muted: muted, dictation: .starting, mutedUntil: mutedUntil, speechPort: speechPort)
     }
 
     /// `{"daemon": ..., "speech": ...}`, each null when it does not answer;
@@ -81,7 +85,6 @@ public struct Status: Equatable {
             muted: raw.speech?.muted ?? false,
             dictation: raw.daemon.flatMap { DictationState(rawValue: $0.dictation.state) } ?? .off,
             live: raw.daemon?.dictation.live ?? false,
-            recentMutes: (raw.recent_mutes ?? []).map { MuteChoice(title: $0.title, argument: $0.when) },
             mutedUntil: mutedUntil,
             speechPort: raw.speech?.port,
             grants: raw.daemon?.grants.flatMap { grants in
@@ -93,12 +96,6 @@ public struct Status: Equatable {
     private struct Raw: Decodable {
         let daemon: Daemon?
         let speech: Speech?
-        let recent_mutes: [RecentMute]?
-    }
-
-    private struct RecentMute: Decodable {
-        let when: String
-        let title: String
     }
 
     private struct Daemon: Decodable {

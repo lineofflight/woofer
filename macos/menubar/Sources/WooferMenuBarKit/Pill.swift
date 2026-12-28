@@ -1,6 +1,6 @@
 import CoreGraphics
 
-/// Live Mode's switch in the menu, its track and knob: a fifth bigger
+/// Speech's switch in the menu, its track and knob: a fifth bigger
 /// than macOS's own 36 by 20, so it reads beside the menu's words.
 public enum Pill {
     public static let size = CGSize(width: 43, height: 24)
@@ -15,10 +15,10 @@ public enum Pill {
     }
 }
 
-/// Live Mode's line at `fitting`, the size its words and switch need, now
+/// Speech's line at `fitting`, the size its words and switch need, now
 /// it is `now`: as wide as the menu stretched it, or wider should the
 /// words need it, so the switch at its right stays put as the words
 /// change in an open menu, which never stretches it back.
-public func liveLineSize(now: CGSize, fitting: CGSize) -> CGSize {
+public func speechLineSize(now: CGSize, fitting: CGSize) -> CGSize {
     CGSize(width: max(now.width, fitting.width), height: fitting.height)
 }

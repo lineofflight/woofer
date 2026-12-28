@@ -1,15 +1,15 @@
 import AppKit
 import WooferMenuBarKit
 
-/// Live Mode's line at the top of the dropdown, as Tailscale draws its
+/// Speech's line at the top of the dropdown, as Tailscale draws its
 /// own: the title in the menu's font, a smaller line under it saying how
 /// it is, and a switch on the right (`PillSwitch`), inset as a menu's
 /// words are. The app keeps one, so a flipped switch finishes sliding
 /// across a rebuild.
-final class LiveView: NSView {
+final class SpeechView: NSView {
     /// Told the switch's new position when it is flipped.
     var onFlip: (Bool) -> Void = { _ in }
-    private let title = NSTextField(labelWithString: "Live Mode")
+    private let title = NSTextField(labelWithString: "Speech")
     private let subtitle = NSTextField(labelWithString: "")
     private let toggle = PillSwitch()
 
@@ -23,7 +23,7 @@ final class LiveView: NSView {
         subtitle.textColor = .secondaryLabelColor
         subtitle.lineBreakMode = .byTruncatingTail
         toggle.onFlip = { [weak self] on in self?.onFlip(on) }
-        toggle.setAccessibilityLabel("Live Mode")
+        toggle.setAccessibilityLabel("Speech")
         let words = NSStackView(views: [title, subtitle])
         words.orientation = .vertical
         words.alignment = .leading
@@ -65,14 +65,14 @@ final class LiveView: NSView {
     }
 
     /// Shows `state`: the title grayed out as a disabled item's is when
-    /// the switch cannot be flipped, the line under it saying why. As wide
+    /// the switch cannot be flipped. As wide
     /// as it needs, or as the menu stretched it, which an open menu never
     /// does again: shrunk to its words, the switch would slide left.
-    func show(_ state: LiveSwitch) {
+    func show(_ state: SpeechSwitch) {
         toggle.isOn = state.on
         toggle.isEnabled = state.enabled
         title.textColor = state.enabled ? .labelColor : .disabledControlTextColor
         subtitle.stringValue = state.subtitle
-        setFrameSize(liveLineSize(now: frame.size, fitting: fittingSize))
+        setFrameSize(speechLineSize(now: frame.size, fitting: fittingSize))
     }
 }

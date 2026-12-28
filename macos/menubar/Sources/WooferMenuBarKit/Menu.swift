@@ -2,9 +2,9 @@ import Foundation
 
 /// One line of the dropdown, as the app draws it.
 public enum MenuEntry: Equatable {
-    /// Live Mode, a title over a line saying how it is, beside a switch
-    /// that runs `woofer live on` or `off`.
-    case live(LiveSwitch)
+    /// Speech, a title over a line saying how it is, beside a switch that
+    /// runs `woofer unmute` or `mute`.
+    case speech(SpeechSwitch)
     /// What dictation waits for; clicking it opens Settings' You tab, where
     /// it is granted.
     case permissions(title: String)
@@ -15,60 +15,13 @@ public enum MenuEntry: Equatable {
     case separator
     /// A line that says something and does nothing.
     case disabled(String)
-    /// The Mute submenu.
-    case mute(items: [MuteItem], enabled: Bool)
-    case unmute
+    /// Starts Live Mode when it `turnsOn`, else stops it, as `woofer live
+    /// on` or `off`.
+    case live(title: String, turnsOn: Bool, enabled: Bool)
     case settings
     /// Check for Updates…, which Sparkle answers.
     case checkForUpdates(enabled: Bool)
     case quit
-}
-
-/// One way to mute for a while: its title, and what `woofer mute` takes
-/// for it.
-public struct MuteChoice: Equatable {
-    public let title: String
-    public let argument: String
-
-    public init(title: String, argument: String) {
-        self.title = title
-        self.argument = argument
-    }
-
-    /// What the submenu always offers: until morning only from 18:00 to
-    /// 05:00, when that is a night away.
-    static func usual(now: Date, calendar: Calendar) -> [MuteChoice] {
-        var choices = [
-            MuteChoice(title: "5 minutes", argument: "5m"),
-            MuteChoice(title: "1 hour", argument: "1h"),
-        ]
-        let hour = calendar.component(.hour, from: now)
-        if hour >= 18 || hour < 5 {
-            choices.append(MuteChoice(title: "Until morning", argument: "08:00"))
-        }
-        return choices
-    }
-}
-
-/// One line of the Mute submenu.
-public enum MuteItem: Equatable {
-    case choice(MuteChoice)
-    /// Until…, which asks for a time.
-    case untilTime
-    case separator
-    case untilUnmuted
-}
-
-/// The Mute submenu: the usual mutes, which never move, then under a
-/// separator Until… and the last other ones asked for, `recent`, newest
-/// first, each once, 3 at most; and, under another, Until unmuted.
-public func muteItems(recent: [MuteChoice], now: Date = Date(), calendar: Calendar = .current) -> [MuteItem] {
-    let usual = MuteChoice.usual(now: now, calendar: calendar)
-    var own: [MuteChoice] = []
-    for choice in recent where !(usual + own).contains(where: { $0.argument == choice.argument }) {
-        own.append(choice)
-    }
-    return usual.map(MuteItem.choice) + [.separator, .untilTime] + own.prefix(3).map(MuteItem.choice) + [.separator, .untilUnmuted]
 }
 
 /// What the You tab's Dictation switch shows: whether it is on, whether
@@ -113,10 +66,9 @@ private func waitingNote(_ grants: Grants?) -> String? {
     return grants.missing ? nil : "Start Woofer again to use its new permissions."
 }
 
-/// The Live Mode switch at the top of the dropdown: whether it is on,
-/// whether it can be flipped, and the line under its title, which says
-/// why when dictation is what holds it.
-public struct LiveSwitch: Equatable {
+/// The Speech switch at the top of the dropdown: whether it is on,
+/// whether it can be flipped, and the line under its title.
+public struct SpeechSwitch: Equatable {
     public let on: Bool
     public let enabled: Bool
     public let subtitle: String
@@ -129,42 +81,44 @@ public struct LiveSwitch: Equatable {
 }
 
 /// The switch for `status`, nil when `woofer status` did not answer, while
-/// `turning` it on or off, or nil when nothing is: on while dictation is
-/// in live mode, held while `woofer live on` or `off` runs, and flipped
-/// only while dictation is on. Woofer not running or not answering is
-/// said once, further down the dropdown, not here.
-public func liveSwitch(status: Status?, turning: Bool?) -> LiveSwitch {
+/// `turning` it on or off, or nil when nothing is: on unless agents are
+/// muted, and held while `woofer unmute` or `mute` runs. Woofer not
+/// running or not answering is said once, further down the dropdown, not
+/// here.
+public func speechSwitch(status: Status?, turning: Bool?) -> SpeechSwitch {
     guard let status, status.running else {
-        return LiveSwitch(on: false, enabled: false, subtitle: "Off")
+        return SpeechSwitch(on: false, enabled: false, subtitle: "Off")
     }
     if let turning {
-        return LiveSwitch(on: turning, enabled: false, subtitle: turning ? "Turning on…" : "Turning off…")
+        return SpeechSwitch(on: turning, enabled: false, subtitle: turning ? "Unmuting…" : "Muting…")
     }
-    switch status.dictation {
-    case .on:
-        return LiveSwitch(on: status.live, enabled: true, subtitle: status.live ? "Listening" : "Off")
-    case .starting:
-        return LiveSwitch(on: false, enabled: false, subtitle: "Dictation is starting")
-    case .waiting:
-        return LiveSwitch(on: false, enabled: false, subtitle: "Needs permissions")
-    case .off, .failed:
-        return LiveSwitch(on: false, enabled: false, subtitle: "Dictation is off")
+    guard status.muted else {
+        return SpeechSwitch(on: true, enabled: true, subtitle: "On")
     }
+    return SpeechSwitch(on: false, enabled: true, subtitle: status.mutedUntil.map { "Muted until \($0)" } ?? "Muted")
+}
+
+/// Live Mode's line for `status`: stops it while it is on, else starts
+/// it, which only dictation being on allows.
+private func liveLine(status: Status?) -> MenuEntry {
+    guard let status, status.running, status.dictation == .on else {
+        return .live(title: "Start Live Mode", turnsOn: true, enabled: false)
+    }
+    return .live(title: status.live ? "Stop Live Mode" : "Start Live Mode", turnsOn: !status.live, enabled: true)
 }
 
 /// What the dropdown shows for `status`, nil when `woofer status` did not
-/// answer, and `history`: Live Mode's switch, held while `turningLive` it
+/// answer, and `history`: Speech's switch, held while `turningSpeech` it
 /// on or off; what to grant, while dictation waits for it, named as
 /// `macOS27` does or as before; a line saying what clicking one does, the
 /// dictations, newest first, and Delete All History; `pending`, what an
-/// action still running is doing, such as `muting agents…`; then mute or unmute, under
-/// a line saying it is muted, and until when, disabled, under a line
-/// saying why, when woofer is not running or `woofer status` did not
-/// answer, then Settings, Check for Updates…, disabled unless the app
-/// can now, `updates`, and Quit. Dictation's switch is on Settings' You
-/// tab.
-public func menuEntries(status: Status?, history: [Dictation], pending: String? = nil, turningLive: Bool? = nil, updates: Bool = false, macOS27: Bool = false, now: Date = Date(), calendar: Calendar = .current) -> [MenuEntry] {
-    var entries: [MenuEntry] = [.live(liveSwitch(status: status, turning: turningLive)), .separator]
+/// action still running is doing, such as `starting live mode…`; a line
+/// saying why when woofer is not running or `woofer status` did not
+/// answer; Start or Stop Live Mode, disabled unless dictation is on; then
+/// Settings, Check for Updates…, disabled unless the app can now,
+/// `updates`, and Quit. Dictation's switch is on Settings' You tab.
+public func menuEntries(status: Status?, history: [Dictation], pending: String? = nil, turningSpeech: Bool? = nil, updates: Bool = false, macOS27: Bool = false) -> [MenuEntry] {
+    var entries: [MenuEntry] = [.speech(speechSwitch(status: status, turning: turningSpeech)), .separator]
     if let status, status.dictation == .waiting {
         entries.append(contentsOf: [.permissions(title: permissionsTitle(status.grants, macOS27: macOS27)), .separator])
     }
@@ -176,40 +130,30 @@ public func menuEntries(status: Status?, history: [Dictation], pending: String? 
     if let pending {
         entries.append(.disabled(pending))
     }
-    let running = status?.running ?? false
-    if !running {
+    if status?.running != true {
         entries.append(.disabled(status == nil ? "Can't reach Woofer" : "Woofer is not running"))
     }
-    if running, status?.muted == true {
-        if let until = status?.mutedUntil {
-            entries.append(.disabled("Muted until \(until)"))
-        } else {
-            entries.append(.disabled("Muted"))
-        }
-        entries.append(.unmute)
-    } else {
-        entries.append(.mute(items: muteItems(recent: status?.recentMutes ?? [], now: now, calendar: calendar), enabled: running))
-    }
+    entries.append(liveLine(status: status))
     entries.append(contentsOf: [.separator, .settings, .checkForUpdates(enabled: updates), .quit])
     return entries
 }
 
-/// Whether the dropdown went from `before` to `after` in Live Mode's line
+/// Whether the dropdown went from `before` to `after` in Speech's line
 /// alone, which is then drawn again in place, so its switch slides, and
 /// the open menu is left as it is.
-public func onlyLiveChanged(_ before: [MenuEntry], _ after: [MenuEntry]) -> Bool {
+public func onlySpeechChanged(_ before: [MenuEntry], _ after: [MenuEntry]) -> Bool {
     guard before != after, before.count == after.count else { return false }
     return zip(before, after).allSatisfy { was, now in
         switch (was, now) {
-        case (.live, .live): true
+        case (.speech, .speech): true
         default: was == now
         }
     }
 }
 
-/// The status once `woofer live` has answered the switch flipped `live`:
-/// turned so, unless it `failed`, so the switch is free again at once,
-/// not after the next read of the status.
-public func answered(_ status: Status?, live: Bool, failed: Bool) -> Status? {
-    failed ? status : status?.with(live: live)
+/// The status once `woofer mute` or `unmute` has answered the switch
+/// flipped: `muted` or not, unless it `failed`, so the switch is free
+/// again at once, not after the next read of the status.
+public func answered(_ status: Status?, muted: Bool, failed: Bool) -> Status? {
+    failed ? status : status?.with(muted: muted)
 }
