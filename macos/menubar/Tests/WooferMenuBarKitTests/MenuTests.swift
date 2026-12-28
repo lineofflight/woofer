@@ -130,11 +130,13 @@ import Testing
         }
     }
 
-    @Test func theSpeechSwitchIsHeldWhileTurning() {
-        #expect(speechSwitch(status: status(muted: true, mutedUntil: "14:30"), turning: true) == SpeechSwitch(on: true, enabled: false, subtitle: "On"))
-        #expect(speechSwitch(status: status(), turning: false) == SpeechSwitch(on: false, enabled: false, subtitle: "Muted"))
+    /// Never grayed out meanwhile: it would flash, as woofer answers at
+    /// once.
+    @Test func theSpeechSwitchShowsWhereItIsTurningAtFullStrength() {
+        #expect(speechSwitch(status: status(muted: true, mutedUntil: "14:30"), turning: true) == SpeechSwitch(on: true, enabled: true, subtitle: "On"))
+        #expect(speechSwitch(status: status(), turning: false) == SpeechSwitch(on: false, enabled: true, subtitle: "Muted"))
         let entries = menuEntries(status: status(), history: [], turningSpeech: false)
-        #expect(entries.first == .speech(SpeechSwitch(on: false, enabled: false, subtitle: "Muted")))
+        #expect(entries.first == .speech(SpeechSwitch(on: false, enabled: true, subtitle: "Muted")))
     }
 
     /// Why is said once, on the line below, not under Speech too.
@@ -148,13 +150,98 @@ import Testing
     }
 
     /// Muted or unmuted by an agent or `woofer mute`, with the menu open:
-    /// the menu changes in the switch alone, redrawn in place.
+    /// the menu changes in the switch alone.
     @Test func speechMutedElsewhereChangesTheSwitchAlone() {
         let before = menuEntries(status: status(), history: two)
-        #expect(onlySpeechChanged(before, menuEntries(status: status(muted: true, mutedUntil: "14:30"), history: two)))
-        #expect(!onlySpeechChanged(before, before), "nothing changed")
-        #expect(!onlySpeechChanged(before, menuEntries(status: status(muted: true), history: [])))
-        #expect(!onlySpeechChanged(before, menuEntries(status: status(muted: true, live: true), history: two)))
+        let after = menuEntries(status: status(muted: true, mutedUntil: "14:30"), history: two)
+        #expect(menuChanges(from: before, to: after) == [
+            .update(.speech(SpeechSwitch(on: false, enabled: true, subtitle: "Muted until 14:30")), at: 0),
+        ])
+    }
+
+    @Test func nothingChangedLeavesTheMenuAlone() {
+        let entries = menuEntries(status: status(), history: two)
+        #expect(menuChanges(from: entries, to: entries).isEmpty)
+    }
+
+    @Test func theFirstTimeEveryLineIsInserted() {
+        let entries = menuEntries(status: status(), history: two)
+        #expect(menuChanges(from: [], to: entries) == entries.enumerated().map { .insert($1, at: $0) })
+    }
+
+    @Test func liveModeAndUpdatesChangeInPlace() {
+        let before = menuEntries(status: status(), history: [])
+        let after = menuEntries(status: status(live: true), history: [], updates: true)
+        #expect(menuChanges(from: before, to: after) == [
+            .update(.live(title: "Stop Live Mode", turnsOn: false, enabled: true), at: 2),
+            .update(.checkForUpdates(enabled: true), at: 5),
+        ])
+    }
+
+    @Test func whatToGrantChangesInPlace() {
+        let before = menuEntries(status: status(dictation: .waiting, grants: Grants(accessibility: false, microphone: .notAsked)), history: two)
+        let after = menuEntries(status: status(dictation: .waiting, grants: Grants(accessibility: true, microphone: .notAsked)), history: two)
+        #expect(menuChanges(from: before, to: after) == [
+            .update(.permissions(title: "Grant Microphone permission…"), at: 2),
+        ])
+    }
+
+    /// Dictations are numbered from the newest, so a new one moves each
+    /// text down a line: the lines stay, and one is added under them.
+    @Test func aNewDictationRetitlesTheLinesAndAddsOne() {
+        let three = [
+            Dictation(number: 1, at: 3, ago: "just now", text: "ship it"),
+            Dictation(number: 2, at: 2, ago: "1 min ago", text: "fix the test"),
+            Dictation(number: 3, at: 1, ago: "5 min ago", text: "run it again"),
+        ]
+        let changes = menuChanges(from: menuEntries(status: status(), history: two), to: menuEntries(status: status(), history: three))
+        #expect(changes == [
+            .insert(.dictation(number: 3, label: "run it again"), at: 6),
+            .update(.dictation(number: 1, label: "ship it"), at: 4),
+            .update(.dictation(number: 2, label: "fix the test"), at: 5),
+        ])
+    }
+
+    @Test func aPendingLineComesAndGoesAlone() {
+        let idle = menuEntries(status: status(), history: two)
+        let busy = menuEntries(status: status(), history: two, pending: "starting live mode…")
+        #expect(menuChanges(from: idle, to: busy) == [.insert(.disabled("starting live mode…"), at: 9)])
+        #expect(menuChanges(from: busy, to: idle) == [.remove(at: 9)])
+    }
+
+    /// Whatever the menu was, the changes made in order give what it is
+    /// to be, no line inserted or removed that is in both, and Speech's
+    /// never: a click on it as the menu opens would be lost with it.
+    @Test func theChangesMadeInOrderGiveTheNewMenu() {
+        var menus: [[MenuEntry]] = []
+        for status in [status(), status(muted: true, live: true), status(dictation: .waiting), status(running: false), nil] {
+            for history in [[], Array(two.prefix(1)), two] {
+                for pending in [nil, "deleting the history…", "starting woofer…"] {
+                    menus.append(menuEntries(status: status, history: history, pending: pending, updates: pending == nil))
+                }
+            }
+        }
+        for before in menus {
+            for after in menus {
+                var menu = before
+                var inserted: [MenuEntry] = []
+                var removed: [MenuEntry] = []
+                for change in menuChanges(from: before, to: after) {
+                    switch change {
+                    case .remove(let at): removed.append(menu.remove(at: at))
+                    case .insert(let entry, let at):
+                        inserted.append(entry)
+                        menu.insert(entry, at: at)
+                    case .update(let entry, let at): menu[at] = entry
+                    }
+                }
+                #expect(menu == after)
+                #expect(!inserted.contains { removed.contains($0) })
+                for entry in inserted + removed {
+                    if case .speech = entry { Issue.record("Speech's line did not stay") }
+                }
+            }
+        }
     }
 
     /// Flipped, the switch is held until `woofer mute` or `unmute`

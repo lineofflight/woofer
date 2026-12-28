@@ -2,13 +2,14 @@ import AppKit
 import ServiceManagement
 import WooferMenuBarKit
 
-/// The item in the menu bar and its dropdown. The dropdown is rebuilt
-/// from the last status and history as it opens, and again once `woofer
-/// status --json` and `woofer history --json` have answered, off the main
-/// thread, when they changed anything; each action runs its `woofer`
-/// command on a queue of its own, so the reads keep landing while one
-/// takes long, shows as a line meanwhile, or Speech's switch held, and
-/// refreshes after. The icon follows what `Hud` hears woofer doing.
+/// The item in the menu bar and its dropdown. The dropdown is brought up
+/// to date from the last status and history as it opens, and again once
+/// `woofer status --json` and `woofer history --json` have answered, off
+/// the main thread, only the lines that changed touched; each action
+/// runs its `woofer` command on a queue of its own, so the reads keep
+/// landing while one takes long, shows as a line meanwhile, or Speech's
+/// switch held, and refreshes after. The icon follows what `Hud` hears
+/// woofer doing.
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// `woofer`, beside this app's executable or wherever it is
     /// installed; nil when it is nowhere.
@@ -30,8 +31,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// The next read of the status while dictation is on its way.
     private var following: DispatchWorkItem?
     private var history: [Dictation] = []
-    /// The dropdown as last drawn, so a refresh that changes nothing
-    /// leaves an open menu alone.
+    /// The dropdown as last drawn, one entry for each of `menu`'s items,
+    /// so a refresh touches only what changed in an open menu.
     private var shown: [MenuEntry] = []
     /// What the action running is doing, shown as a line until it ends.
     private var pending: String?
@@ -41,8 +42,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var autostart: Autostart
     /// What Speech is being turned to while `woofer unmute` or `mute` runs,
     /// the switch held there until it ends.
-    private var turningSpeech: Bool?
-    /// Speech's line, the same one each rebuild.
+    private var turningSpeech: Bool? {
+        didSet { speechView.isHeld = turningSpeech != nil }
+    }
+    /// Speech's line.
     private let speechView = SpeechView()
     private lazy var speechItem: NSMenuItem = {
         let item = NSMenuItem()
@@ -231,95 +234,83 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         rebuild()
     }
 
-    /// The dropdown, from the last status and history, drawn again only
-    /// when something changed: Speech's line alone, in place.
+    /// The dropdown, from the last status and history: only the lines that
+    /// changed are touched, in place where they stay.
     private func rebuild() {
         let entries: [MenuEntry] = if client == nil {
             [.disabled("Woofer is not installed"), .separator, .quit]
         } else {
             menuEntries(status: status, history: history, pending: pending ?? starting, turningSpeech: turningSpeech, updates: settings.updater?.canCheck ?? false, macOS27: onMacOS27)
         }
-        if !menu.items.isEmpty && onlySpeechChanged(shown, entries) {
-            for case .speech(let state) in entries {
-                speechView.show(state)
+        for change in menuChanges(from: shown, to: entries) {
+            switch change {
+            case .remove(let at):
+                menu.removeItem(at: at)
+            case .insert(let entry, let at):
+                let item = newItem(for: entry)
+                show(entry, on: item)
+                hideImage(item)
+                menu.insertItem(item, at: at)
+            case .update(let entry, let at):
+                menu.item(at: at).map { show(entry, on: $0) }
             }
-            shown = entries
-            return
         }
-        guard entries != shown || menu.items.isEmpty else { return }
         shown = entries
-        // Speech's line stays in the menu as the rest is drawn again, as
-        // the status and history come in once it opens: a click on it then
-        // would be lost with it.
-        var keep = false
-        if case .speech = entries.first, menu.items.first === speechItem {
-            keep = true
-        }
-        while menu.items.count > (keep ? 1 : 0) {
-            menu.removeItem(at: menu.items.count - 1)
-        }
-        for entry in entries {
-            switch entry {
-            case .speech(let state):
-                speechView.show(state)
-                if !keep {
-                    menu.addItem(speechItem)
-                }
-            case .permissions(let title):
-                let item = NSMenuItem(title: title, action: #selector(openPermissions), keyEquivalent: "")
-                item.target = self
-                menu.addItem(item)
-            case .dictation(let number, let label):
-                let item = NSMenuItem(title: label, action: #selector(copyDictation(_:)), keyEquivalent: "")
-                item.target = self
-                item.tag = number
-                menu.addItem(item)
-            case .deleteHistory:
-                let item = NSMenuItem(title: "Delete All History", action: #selector(deleteHistory), keyEquivalent: "")
-                item.target = self
-                menu.addItem(item)
-            case .separator:
-                menu.addItem(.separator())
-            case .disabled(let text):
-                menu.addItem(disabled(text))
-            case .live(let title, let turnsOn, let enabled):
-                let item = NSMenuItem(title: title, action: turnsOn ? #selector(startLive) : #selector(stopLive), keyEquivalent: "")
-                item.target = self
-                item.isEnabled = enabled
-                menu.addItem(item)
-            case .settings:
-                let item = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
-                item.target = self
-                menu.addItem(item)
-            case .checkForUpdates(let enabled):
-                let item = NSMenuItem(title: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
-                item.target = self
-                item.isEnabled = enabled
-                menu.addItem(item)
-            case .quit:
-                menu.addItem(quit())
-            }
-        }
-        hideImages(menu)
     }
 
-    /// No icons beside the items, as macOS adds to some, such as a gear
-    /// to Settings…: the dropdown is words alone.
-    private func hideImages(_ menu: NSMenu) {
+    /// The item `entry` is shown on, blank yet.
+    private func newItem(for entry: MenuEntry) -> NSMenuItem {
+        switch entry {
+        case .speech: speechItem
+        case .separator: .separator()
+        default: NSMenuItem()
+        }
+    }
+
+    /// Makes `item`, new or already in the menu, say and do what `entry`
+    /// does.
+    private func show(_ entry: MenuEntry, on item: NSMenuItem) {
+        switch entry {
+        case .speech(let state):
+            speechView.show(state)
+        case .permissions(let title):
+            set(item, title, #selector(openPermissions))
+        case .dictation(let number, let label):
+            set(item, label, #selector(copyDictation(_:)))
+            item.tag = number
+        case .deleteHistory:
+            set(item, "Delete All History", #selector(deleteHistory))
+        case .separator:
+            break
+        case .disabled(let text):
+            item.title = text
+            item.isEnabled = false
+        case .live(let title, let turnsOn, let enabled):
+            set(item, title, turnsOn ? #selector(startLive) : #selector(stopLive), enabled: enabled)
+        case .settings:
+            set(item, "Settings…", #selector(openSettings))
+            item.keyEquivalent = ","
+        case .checkForUpdates(let enabled):
+            set(item, "Check for Updates…", #selector(checkForUpdates), enabled: enabled)
+        case .quit:
+            item.title = "Quit"
+            item.action = #selector(NSApplication.terminate(_:))
+            item.keyEquivalent = "q"
+        }
+    }
+
+    private func set(_ item: NSMenuItem, _ title: String, _ action: Selector, enabled: Bool = true) {
+        item.title = title
+        item.action = action
+        item.target = self
+        item.isEnabled = enabled
+    }
+
+    /// No icon beside `item`, as macOS adds to some, such as a gear to
+    /// Settings…: the dropdown is words alone.
+    private func hideImage(_ item: NSMenuItem) {
         guard #available(macOS 27, *) else { return }
-        for item in menu.items {
-            item.preferredImageVisibility = .hidden
-        }
-    }
-
-    private func disabled(_ text: String) -> NSMenuItem {
-        let item = NSMenuItem(title: text, action: nil, keyEquivalent: "")
-        item.isEnabled = false
-        return item
-    }
-
-    private func quit() -> NSMenuItem {
-        NSMenuItem(title: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        item.preferredImageVisibility = .hidden
     }
 
     // MARK: Actions

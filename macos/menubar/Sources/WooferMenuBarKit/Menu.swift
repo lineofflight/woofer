@@ -82,16 +82,16 @@ public struct SpeechSwitch: Equatable {
 
 /// The switch for `status`, nil when `woofer status` did not answer, while
 /// `turning` it on or off, or nil when nothing is: on unless agents are
-/// muted, and held while `woofer unmute` or `mute` runs, already saying
-/// what it was flipped to, as they are too quick for more. Woofer not
-/// running or not answering is said once, further down the dropdown, not
-/// here.
+/// muted, and while `woofer unmute` or `mute` runs, already showing what it
+/// was flipped to, never grayed out: they are so quick that it would only
+/// flash. Woofer not running or not answering is said once, further down
+/// the dropdown, not here.
 public func speechSwitch(status: Status?, turning: Bool?) -> SpeechSwitch {
     guard let status, status.running else {
         return SpeechSwitch(on: false, enabled: false, subtitle: "Off")
     }
     if let turning {
-        return SpeechSwitch(on: turning, enabled: false, subtitle: turning ? "On" : "Muted")
+        return SpeechSwitch(on: turning, enabled: true, subtitle: turning ? "On" : "Muted")
     }
     guard status.muted else {
         return SpeechSwitch(on: true, enabled: true, subtitle: "On")
@@ -139,16 +139,45 @@ public func menuEntries(status: Status?, history: [Dictation], pending: String? 
     return entries
 }
 
-/// Whether the dropdown went from `before` to `after` in Speech's line
-/// alone, which is then drawn again in place, so its switch slides, and
-/// the open menu is left as it is.
-public func onlySpeechChanged(_ before: [MenuEntry], _ after: [MenuEntry]) -> Bool {
-    guard before != after, before.count == after.count else { return false }
-    return zip(before, after).allSatisfy { was, now in
-        switch (was, now) {
-        case (.speech, .speech): true
-        default: was == now
+/// One step from the dropdown as drawn to what it is to show, `at` being
+/// where the line is once the steps before are done.
+public enum MenuChange: Equatable {
+    case remove(at: Int)
+    case insert(MenuEntry, at: Int)
+    /// The line stays, showing something else.
+    case update(MenuEntry, at: Int)
+}
+
+/// The steps, in order, that take the dropdown from `before` to `after`,
+/// leaving every line that is in both alone: drawn afresh, an open menu
+/// flashes.
+public func menuChanges(from before: [MenuEntry], to after: [MenuEntry]) -> [MenuChange] {
+    var lines = before
+    var changes: [MenuChange] = []
+    // Removals come first, from the bottom, then insertions, from the top.
+    for change in after.difference(from: before, by: sameLine) {
+        switch change {
+        case .remove(let at, _, _):
+            lines.remove(at: at)
+            changes.append(.remove(at: at))
+        case .insert(let at, let entry, _):
+            lines.insert(entry, at: at)
+            changes.append(.insert(entry, at: at))
         }
+    }
+    for (at, (was, now)) in zip(lines, after).enumerated() where was != now {
+        changes.append(.update(now, at: at))
+    }
+    return changes
+}
+
+/// Whether `was` can become `now` in place: the same line, whatever it
+/// says, but for one that only says something, which is what it says.
+private func sameLine(_ was: MenuEntry, _ now: MenuEntry) -> Bool {
+    switch (was, now) {
+    case (.speech, .speech), (.permissions, .permissions), (.live, .live), (.checkForUpdates, .checkForUpdates): true
+    case (.dictation(let was, _), .dictation(let now, _)): was == now
+    default: was == now
     }
 }
 

@@ -31,6 +31,10 @@ final class PillSwitch: NSView {
         didSet { alphaValue = isEnabled ? 1 : 0.5 }
     }
 
+    /// Takes no press while what it was flipped to is on its way, looking
+    /// no different: grayed out for so short a while, it would flash.
+    var isHeld = false
+
     /// Where the knob is, 0 off to 1 on.
     @objc dynamic var position: CGFloat = 0 {
         didSet { needsDisplay = true }
@@ -85,7 +89,7 @@ final class PillSwitch: NSView {
     /// takes the click (`SpeechView`).
     @discardableResult
     func press() -> Bool {
-        guard isEnabled else { return false }
+        guard isEnabled, !isHeld else { return false }
         isOn.toggle()
         onFlip(isOn)
         return true
