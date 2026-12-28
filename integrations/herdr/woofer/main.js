@@ -1,13 +1,13 @@
-// Which agent woofer speaks for, as a card like Herdr's own "finished" toast,
-// in the bottom right corner of Herdr's window, where its notifications show: a
-// dot in Herdr's accent on the left, "<Program> speaking" over the agent's space
-// and tab, and woofer's cone on the right, moving with the voice. A kept window,
-// empty and 0 by 0, so it takes no room in any layout, waits on `woofer now
-// --json --after <n>`, which answers as soon as what woofer is doing changes,
-// and opens the card while an agent speaks, but not while you dictate. An agent
-// is found by the label it gives itself, its terminal's address, as one on
-// another machine does, else by its process. A click on the card shows the
-// agent.
+// Which agent woofer speaks for, as a small card floating in the top right
+// corner of Herdr's window, with no frame or fill: woofer's cone, moving with
+// the voice, over the agent's space and tab on a chip of the theme's
+// background, which masks any terminal text beneath it. A kept window, empty
+// and 0 by 0, so it takes no room in any layout, waits on `woofer now --json
+// --after <n>`, which answers as soon as what woofer is doing changes, and
+// opens the card while an agent speaks, but not while you dictate. An agent is
+// found by the label it gives itself, its terminal's address, as one on another
+// machine does, else by its process. The card tints on hover, and a click on it
+// shows the agent.
 
 import { View, div, PathBuilder } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
@@ -17,12 +17,16 @@ import { agents, terminals, knownAgents, exec, hc, run, theme, settings, props, 
 // The window that waits: kept, so it comes back on each start, and with no
 // frame, so it shows nothing.
 const WINDOW = { mod: "woofer", kind: "window", key: "woofer", keep: true, frame: "none", props: { kept: true } };
-// The card's size inside Herdr's frame, which draws its border, corners and
-// shadow; with the frame, Herdr's toast's, 340 by 72, in the px it's written
-// in; and how far it sits from the window's edges, as the toast does.
-const INSIDE = { width: 340, height: 70 };
-const CARD = { width: 340, height: 72 };
+// The card's height and the range its width fits the label in, and how far it
+// sits from the window's right and top edges, all in the px it's written in.
+const HEIGHT = 84;
+const MIN_WIDTH = 104;
+const MAX_WIDTH = 216;
 const INSET = 16;
+const TOP_INSET = 54;
+
+// A theme color with the alpha `aa`, where it's written as hex.
+const alpha = (hex, aa) => (typeof hex === "string" && /^#[0-9a-f]{6}/i.test(hex) ? `${hex.slice(0, 7)}${aa}` : hex);
 // How often the card checks the window's corner while it shows, to follow it as
 // the window is resized or zoomed.
 const FOLLOW_CORNER = 500;
@@ -37,14 +41,15 @@ const RETRY = 5000;
 const RELISTEN = 1000;
 
 // The cone as the menu bar draws an agent speaking, from Cone.swift, scaled
-// from its 20 points to sit beside the card's two lines of text. Strokes scale
-// lighter than radii so it reads refined rather than heavy at 32 px.
-const CONE = 32;
+// from its 20 points to 40. Strokes scale lighter than radii so it reads
+// refined rather than heavy.
+const CONE = 40;
 const SCALE = CONE / 20;
-const STROKE = 1.25;
+const STROKE = 1.45;
 const BEZEL = { radius: 9.05 * SCALE, width: 1.1 * STROKE };
 const SILENT = { driver: 2.2 * SCALE, driverOpacity: 0.8, flare: 5.25 * SCALE, flareWidth: 0.9 * STROKE, flareOpacity: 0.75 };
 const PEAK = { driver: 4.45 * SCALE, driverOpacity: 1, flare: 6.75 * SCALE, flareWidth: 1 * STROKE, flareOpacity: 1 };
+const BLUE = { light: "#0056BE", dark: "#33A1FF" };
 // How long the cone takes out to a louder level and back to a quieter one, in
 // ms: 3 of the time constants of Cone.swift's Ballistics, 25 and 55.
 const ATTACK = 75;
@@ -53,6 +58,7 @@ const RELEASE = 165;
 // The windows that wait, by the name each gives the card it opens, for the card
 // to read who speaks from: the copies of a mod share its module.
 const watchers = new Map();
+const RUN = Math.random().toString(36).slice(2);
 let watched = 0;
 
 // A name as woofer gives it, as claude-code, as a program's: Claude Code, where
@@ -64,10 +70,15 @@ const titled = (name) =>
     .map((word) => word[0].toUpperCase() + word.slice(1))
     .join(" ") || "Agent";
 
-// Where the card's top left goes for it to sit INSET from the bottom right
-// corner of Herdr's window, in window pixels, as `at` takes them; null where
-// there is no window to measure.
-function corner() {
+// Card width sized tightly to its centered label pill, clamped to [MIN_WIDTH, MAX_WIDTH].
+function cardWidth(label) {
+  return Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Math.ceil(44 + String(label ?? "").length * 6.8)));
+}
+
+// Where the card's top left goes for it to sit INSET from the right and
+// TOP_INSET from the top of Herdr's window, in window pixels, as `at` takes
+// them; null where there is no window to measure.
+function corner(cardW) {
   try {
     const zoom = Number(settings().zoom) || 1;
     const size = globalThis.window.viewport_size();
@@ -76,8 +87,8 @@ function corner() {
     const height = size.height / zoom;
     // Kept in the window where it's narrower or lower than the card.
     return {
-      x: Math.max(0, Math.round((width - CARD.width - INSET) * zoom)),
-      y: Math.max(0, Math.round((height - CARD.height - INSET) * zoom)),
+      x: Math.max(0, Math.round((width - cardW - INSET) * zoom)),
+      y: Math.max(0, Math.round(Math.min(TOP_INSET, height - HEIGHT - INSET) * zoom)),
     };
   } catch {
     return null;
@@ -130,6 +141,14 @@ async function speechPort() {
 // agent.
 const travel = (level) => Math.min(Math.max((45 * level - 32) / 12, 0), 1);
 
+// Whether the theme is a dark one: its text is light.
+function dark(t) {
+  const hex = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(t.foreground);
+  if (!hex) return settings().dark;
+  const [r, g, b] = hex.slice(1).map((c) => parseInt(c, 16));
+  return 0.299 * r + 0.587 * g + 0.114 * b > 127;
+}
+
 // The cone, `props.travel` of the way out, 0 to 1. A view of its own, so a level
 // redraws it and not the card; GPUI moves it between levels.
 class Cone extends View {
@@ -144,7 +163,7 @@ class Cone extends View {
   }
 
   render() {
-    const accent = theme().accent;
+    const blue = dark(theme()) ? BLUE.dark : BLUE.light;
     const at = (part) => SILENT[part] + (PEAK[part] - SILENT[part]) * this.travel;
     const motion = { duration: this.duration, easing: "ease-out" };
     // A box about the cone's centre that grows and fades with the level.
@@ -162,12 +181,10 @@ class Cone extends View {
     return div()
       .relative()
       .size(CONE)
-      .mr(4)
-      .opacity(0.65)
       .flex_none()
-      .child(div().absolute().left(CONE / 2 - edge).top(CONE / 2 - edge).size(edge * 2).rounded_full().border(BEZEL.width).border_color(accent))
-      .child(part("flare", at("flare"), at("flareOpacity")).child(globalThis.window.paint_path(flare, accent).size_full()))
-      .child(part("driver", at("driver"), at("driverOpacity")).rounded_full().bg(accent));
+      .child(div().absolute().left(CONE / 2 - edge).top(CONE / 2 - edge).size(edge * 2).rounded_full().border(BEZEL.width).border_color(blue))
+      .child(part("flare", at("flare"), at("flareOpacity")).child(globalThis.window.paint_path(flare, blue).size_full()))
+      .child(part("driver", at("driver"), at("driverOpacity")).rounded_full().bg(blue));
   }
 }
 
@@ -189,9 +206,11 @@ export default class WooferSpeaking extends View {
     this.looked = new Set();
     // The agents Herdr knows how to start, for the name of one it doesn't show.
     this.known = [];
-    // The card's overlay while it shows, where it was opened, and the check
-    // that follows the window's corner.
+    // The card's overlay while it shows, its width, where it was opened, and
+    // the check that
+    // follows the window's corner.
     this.card = null;
+    this.cardW = null;
     this.at = null;
     this.following = null;
     // The cards waiting for something to change, to draw it.
@@ -233,7 +252,7 @@ export default class WooferSpeaking extends View {
       });
       return;
     }
-    this.name = String(++watched);
+    this.name = `${RUN}-${++watched}`;
     watchers.set(this.name, this);
     // The agents here looked up now, ahead of the first to speak.
     cx.spawn(async () => this.lookAll(false));
@@ -297,26 +316,41 @@ export default class WooferSpeaking extends View {
     return new Promise((wake) => this.waiting.push(wake));
   }
 
+  // Primary label for the current speaker: space / tab first, falling back to
+  // project folder or agent name.
+  labels(s) {
+    const a = s?.address ? agents().find((x) => x.address === s.address) : null;
+    const where = a ? [a.space_name, a.tab_name].filter(Boolean).join(" / ") : s.project ?? "";
+    const fallback = a?.program?.name || this.program(s.name)?.name || titled(s.name);
+    return { a, label: where || fallback };
+  }
+
   // Opens the card while someone speaks, and has it follow the window's corner;
   // closes it once nobody does.
   show(cx) {
     if (!this.shown) return this.hide();
-    if (this.card) return;
-    this.open();
+    const { label } = this.labels(this.shown);
+    const w = cardWidth(label);
+    if (this.card && this.cardW === w) return;
+    if (this.card) closeOverlay(this.card);
+    this.open(w);
+    if (this.following) return;
     this.following = cx.timer.every(FOLLOW_CORNER, () => {
-      const at = corner();
+      if (!this.shown) return;
+      const at = corner(this.cardW);
       if (at && (at.x !== this.at?.x || at.y !== this.at?.y)) {
         closeOverlay(this.card);
-        this.open();
+        this.open(this.cardW);
       }
     });
   }
 
-  // Opens the card at the corner, or in the middle where the window can't be
+  // Opens the card `w` wide at the corner, or in the middle where the window can't be
   // measured.
-  open() {
-    this.at = corner();
-    this.card = openOverlay({ mod: "woofer", kind: "window", ...INSIDE, props: { card: this.name }, ...(this.at ? { at: this.at } : {}) });
+  open(w) {
+    this.cardW = w;
+    this.at = corner(w);
+    this.card = openOverlay({ mod: "woofer", kind: "window", frame: "none", width: w, height: HEIGHT, props: { card: this.name }, ...(this.at ? { at: this.at } : {}) });
   }
 
   hide() {
@@ -324,6 +358,7 @@ export default class WooferSpeaking extends View {
     this.following = null;
     if (this.card) closeOverlay(this.card);
     this.card = null;
+    this.cardW = null;
     this.at = null;
   }
 
@@ -401,33 +436,33 @@ export default class WooferSpeaking extends View {
     const w = this.from;
     const s = w?.shown;
     if (!s) return div();
-    const a = s.address ? agents().find((x) => x.address === s.address) : null;
+    const { a, label } = w.labels(s);
     const t = theme();
-    // As Herdr's toast names an agent that finished: "Antigravity finished"
-    // over "woofer / main".
-    const title = `${a?.program?.name || w.program(s.name)?.name || titled(s.name)} speaking`;
-    const where = a ? [a.space_name, a.tab_name].filter(Boolean).join(" / ") : s.project ?? "";
-    // Herdr's toast, inside the frame Herdr draws around it.
-    return h_flex()
+    // The cone over its label, both centered.
+    return v_flex()
       .id("woofer")
       .size_full()
-      .px(18)
-      .gap(12)
+      .px(12)
+      .py(10)
+      .gap(6)
       .items_center()
-      .bg(t.popover)
-      // It stays in its corner, as a notification does, and is no handle to
-      // drag the window by.
+      .justify_center()
+      .rounded(14)
+      // It stays in its corner and is no handle to drag the window by.
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .when(Boolean(a), (el) => el
         .cursor_pointer()
-        .hover((st) => st.bg(t.hover))
+        .hover((st) => st.bg(alpha(t.hover, "bb")))
         .on_click(() => run("pane.focus", { pane: a.pane })))
-      .child(div().size(8).rounded(4).flex_none().bg(t.accent))
-      .child(v_flex()
-        .flex_1()
-        .overflow_hidden()
-        .child(div().truncate().font_semibold().text_size(13).text_color(t.foreground).child(title))
-        .when(Boolean(where), (el) => el.child(div().truncate().text_size(12).text_color(t.muted).child(where))))
-      .child(this.cone);
+      .child(this.cone)
+      .child(h_flex()
+        .max_w_full()
+        .items_center()
+        .justify_center()
+        .px(8)
+        .py(3)
+        .rounded(6)
+        .bg(t.background)
+        .child(div().max_w_full().truncate().font_medium().text_size(11.5).line_height(14).text_color(t.foreground).child(label)));
   }
 }
