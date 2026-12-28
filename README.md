@@ -2,7 +2,7 @@
 
 Voice in, voice out, for your agents.
 
-Your agents tell you out loud what they're doing: a few words when they start on something, and a sentence or two when they're wrapping up. The longer reply stays on screen, in full.
+Your agents tell you out loud what they're doing: a sentence or two when they're wrapping up, and a few words first when something will take a while. The longer reply stays on screen, in full.
 
 Kyutai's Pocket TTS speaks and NVIDIA's Parakeet hears, both on your own machine. Nothing you or your agents say leaves it.
 
