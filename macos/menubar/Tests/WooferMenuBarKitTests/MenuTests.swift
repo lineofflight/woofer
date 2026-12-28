@@ -131,10 +131,10 @@ import Testing
     }
 
     @Test func theSpeechSwitchIsHeldWhileTurning() {
-        #expect(speechSwitch(status: status(muted: true, mutedUntil: "14:30"), turning: true) == SpeechSwitch(on: true, enabled: false, subtitle: "Unmuting…"))
-        #expect(speechSwitch(status: status(), turning: false) == SpeechSwitch(on: false, enabled: false, subtitle: "Muting…"))
+        #expect(speechSwitch(status: status(muted: true, mutedUntil: "14:30"), turning: true) == SpeechSwitch(on: true, enabled: false, subtitle: "On"))
+        #expect(speechSwitch(status: status(), turning: false) == SpeechSwitch(on: false, enabled: false, subtitle: "Muted"))
         let entries = menuEntries(status: status(), history: [], turningSpeech: false)
-        #expect(entries.first == .speech(SpeechSwitch(on: false, enabled: false, subtitle: "Muting…")))
+        #expect(entries.first == .speech(SpeechSwitch(on: false, enabled: false, subtitle: "Muted")))
     }
 
     /// Why is said once, on the line below, not under Speech too.
