@@ -54,7 +54,7 @@ Hold Right Command while you speak and let go when you're done, or tap it and sp
 
 Run `woofer --help` for the full command list.
 
-A [Herdr](https://github.com/lineofflight/herdr) mod in [integrations/herdr/woofer](integrations/herdr/woofer) shows which agent is speaking, in a card at the window's bottom right, and a click on the card shows the agent. It comes with woofer: install it into Herdr, then open it once on each layout you use:
+A [Herdr](https://github.com/lineofflight/herdr) mod in [integrations/herdr/woofer](integrations/herdr/woofer) shows which agent is speaking, as a pulsing cone over its space and tab, floating at the window's top right, and a click on it shows the agent. It comes with woofer: install it into Herdr, then open it once on each layout you use:
 
     woofer herdr install
     herdr-app do mod.open '{"name":"woofer"}'
