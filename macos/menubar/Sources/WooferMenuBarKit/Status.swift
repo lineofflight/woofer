@@ -18,8 +18,8 @@ public enum DictationState: String, Equatable {
 
 /// What the menu needs of `woofer status --json`: whether the daemon
 /// answers, and which version, whether agents are muted, dictation's state and whether it is
-/// in live mode, the last mutes asked for, newest first, when quiet
-/// hours or a timed mute end, and what macOS has granted.
+/// in live mode, the last mutes asked for, newest first, when a
+/// timed mute ends, and what macOS has granted.
 public struct Status: Equatable {
     public let running: Bool
     /// The daemon's version; nil while it does not answer.
@@ -30,11 +30,8 @@ public struct Status: Equatable {
     /// and from a daemon older than live mode, which do not say.
     public let live: Bool
     public let recentMutes: [MuteChoice]
-    /// When quiet hours end, as the clock reads it, `07:00`, while they
-    /// are what mutes; else nil.
-    public let quietUntil: String?
-    /// When a timed mute of the user's own ends, as `quietUntil` is
-    /// read; nil for one until unmuted.
+    /// When a timed mute ends, as the clock reads it, `07:00`; nil for
+    /// one until unmuted.
     public let mutedUntil: String?
     /// The port speech answers on, where the window's words are sent;
     /// nil while it does not answer.
@@ -43,14 +40,13 @@ public struct Status: Equatable {
     /// and off a Mac.
     public let grants: Grants?
 
-    public init(running: Bool, version: String? = nil, muted: Bool, dictation: DictationState, live: Bool = false, recentMutes: [MuteChoice] = [], quietUntil: String? = nil, mutedUntil: String? = nil, speechPort: Int? = nil, grants: Grants? = nil) {
+    public init(running: Bool, version: String? = nil, muted: Bool, dictation: DictationState, live: Bool = false, recentMutes: [MuteChoice] = [], mutedUntil: String? = nil, speechPort: Int? = nil, grants: Grants? = nil) {
         self.running = running
         self.version = version
         self.muted = muted
         self.dictation = dictation
         self.live = live
         self.recentMutes = recentMutes
-        self.quietUntil = quietUntil
         self.mutedUntil = mutedUntil
         self.speechPort = speechPort
         self.grants = grants
@@ -59,13 +55,13 @@ public struct Status: Equatable {
     /// This status with live mode on or off, as `woofer now` says it
     /// turned since, by the key or `woofer live`.
     public func with(live: Bool) -> Status {
-        Status(running: running, version: version, muted: muted, dictation: dictation, live: live, recentMutes: recentMutes, quietUntil: quietUntil, mutedUntil: mutedUntil, speechPort: speechPort, grants: grants)
+        Status(running: running, version: version, muted: muted, dictation: dictation, live: live, recentMutes: recentMutes, mutedUntil: mutedUntil, speechPort: speechPort, grants: grants)
     }
 
     /// This status while woofer starts again for a grant that came, until
     /// it answers: dictation starting, its grants not known.
     func startingAgain() -> Status {
-        Status(running: true, version: version, muted: muted, dictation: .starting, recentMutes: recentMutes, quietUntil: quietUntil, mutedUntil: mutedUntil, speechPort: speechPort)
+        Status(running: true, version: version, muted: muted, dictation: .starting, recentMutes: recentMutes, mutedUntil: mutedUntil, speechPort: speechPort)
     }
 
     /// `{"daemon": ..., "speech": ...}`, each null when it does not answer;
@@ -78,9 +74,7 @@ public struct Status: Equatable {
             let time = calendar.dateComponents([.hour, .minute], from: Date(timeIntervalSince1970: seconds))
             return String(format: "%02d:%02d", time.hour ?? 0, time.minute ?? 0)
         }
-        let quiet = raw.speech?.quiet_hours == true
-        let quietUntil = quiet ? raw.speech?.unmute_at.map(clock) : nil
-        let mutedUntil = !quiet && raw.speech?.muted == true ? raw.speech?.mute_until.map(clock) : nil
+        let mutedUntil = raw.speech?.muted == true ? raw.speech?.mute_until.map(clock) : nil
         return Status(
             running: raw.daemon != nil,
             version: raw.daemon?.version,
@@ -88,7 +82,6 @@ public struct Status: Equatable {
             dictation: raw.daemon.flatMap { DictationState(rawValue: $0.dictation.state) } ?? .off,
             live: raw.daemon?.dictation.live ?? false,
             recentMutes: (raw.recent_mutes ?? []).map { MuteChoice(title: $0.title, argument: $0.when) },
-            quietUntil: quietUntil,
             mutedUntil: mutedUntil,
             speechPort: raw.speech?.port,
             grants: raw.daemon?.grants.flatMap { grants in
@@ -126,11 +119,8 @@ public struct Status: Equatable {
 
     private struct Speech: Decodable {
         let muted: Bool?
-        let quiet_hours: Bool?
-        /// When a mute until a time, or quiet hours, end, in seconds
-        /// since 1970.
-        let unmute_at: Double?
-        /// When any mute with an end does, a span's too.
+        /// When a mute with an end does, a span's too, in seconds since
+        /// 1970.
         let mute_until: Double?
         let port: Int?
     }

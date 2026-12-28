@@ -181,9 +181,7 @@ public func menuEntries(status: Status?, history: [Dictation], pending: String? 
         entries.append(.disabled(status == nil ? "Can't reach Woofer" : "Woofer is not running"))
     }
     if running, status?.muted == true {
-        if let until = status?.quietUntil {
-            entries.append(.disabled("Quiet hours until \(until)"))
-        } else if let until = status?.mutedUntil {
+        if let until = status?.mutedUntil {
             entries.append(.disabled("Muted until \(until)"))
         } else {
             entries.append(.disabled("Muted"))

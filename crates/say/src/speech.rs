@@ -13,7 +13,7 @@ use crate::agents::{Id, Pid};
 use crate::config::Settings;
 use crate::engine::{Output, Pcm, Tts};
 use crate::language::Language;
-use crate::mute::{Mute, Window};
+use crate::mute::Mute;
 use crate::store::{self, Recorder, ReplyKey};
 use crate::tts::pocket::text::respell;
 use crate::tts::sentences::pieces;
@@ -436,21 +436,10 @@ impl Speech {
         self.tell_muted();
     }
 
-    /// Sets the quiet hours, in which agent speech is muted every day,
-    /// or none. As they begin, stops what is playing and drops what is
-    /// queued, as `mute` does. `unmute` in them lets agents speak until
-    /// the next begin. Called every second, so it also tells of a mute
-    /// or a hold that ended by itself.
-    pub fn quiet_hours(&self, window: Option<Window>) {
-        if self.mute.quiet_hours(window) {
-            self.interrupt();
-        }
-        self.tell_muted();
-    }
-
     /// Tells `changed` if whether speech is muted differs from what it
-    /// was last told.
-    fn tell_muted(&self) {
+    /// was last told. Called every second too, for a mute or a hold that
+    /// ended by itself.
+    pub fn tell_muted(&self) {
         let muted = self.muted();
         if self.told_muted.swap(muted, Ordering::SeqCst) != muted {
             self.changed.tell();
@@ -482,29 +471,22 @@ impl Speech {
         }
     }
 
-    /// Whether agent speech is muted, by the user, quiet hours or a
-    /// `Held`.
+    /// Whether agent speech is muted, by the user or a `Held`.
     pub fn muted(&self) -> bool {
         self.mute.is_on() || self.held.is_on()
     }
 
-    /// Whether quiet hours are what mutes agent speech, rather than a
-    /// mute of the user's that outlasts them.
-    pub fn quiet(&self) -> bool {
-        self.mute.quiet()
-    }
-
-    /// How long a timed mute, or quiet hours, have left.
+    /// How long a timed mute has left.
     pub fn unmute_in(&self) -> Option<Duration> {
         self.mute.left()
     }
 
-    /// When a mute until a time of day, or quiet hours, end.
+    /// When a mute until a time of day ends.
     pub fn unmute_at(&self) -> Option<SystemTime> {
         self.mute.until()
     }
 
-    /// When a timed mute, or quiet hours, end, however they were set.
+    /// When a timed mute ends, however it was set.
     pub fn mute_ends(&self) -> Option<SystemTime> {
         self.mute.ends()
     }
@@ -1133,37 +1115,6 @@ mod tests {
         wait_until("the queue to clear", || !s.speaking());
         let first = vec![sentence(1)];
         assert_eq!(output.played(), first, "the rest never played");
-    }
-
-    #[test]
-    fn quiet_hours_mute_as_they_begin_and_unmute_lets_agents_speak() {
-        let (s, output) = speech(Duration::from_millis(500));
-        s.quiet_hours(None);
-        assert!(!s.muted());
-        for text in ["a", "bb", "ccc"] {
-            say(&s, text).unwrap();
-        }
-        wait_until("the first utterance", || !output.played().is_empty());
-        let hours = crate::mute::hours_around(SystemTime::now());
-        s.quiet_hours(Some(hours));
-        assert!(s.muted() && s.quiet());
-        assert!(s.unmute_at().is_some(), "their end is a time of day");
-        wait_until("the queue to clear", || !s.speaking());
-        assert_eq!(output.played(), vec![sentence(1)], "cut off as a mute cuts");
-
-        s.unmute();
-        assert!(!s.muted() && !s.quiet());
-        s.quiet_hours(Some(hours));
-        assert!(!s.muted(), "unmuted until the next begin");
-
-        s.mute(None);
-        assert!(
-            s.muted() && !s.quiet(),
-            "the user's mute, which outlasts them"
-        );
-        s.unmute();
-        s.quiet_hours(None);
-        assert!(!s.muted());
     }
 
     #[test]
@@ -2130,8 +2081,8 @@ mod tests {
         assert!(!s.speaking());
     }
 
-    /// Muting, unmuting, and a mute ending by itself, as the clock that
-    /// sets the quiet hours finds it, are each told, for `woofer now`.
+    /// Muting, unmuting, and a mute ending by itself, once looked at
+    /// again, are each told, for `woofer now`.
     #[test]
     fn a_change_to_whether_speech_is_muted_is_told() {
         let told = Arc::new(AtomicU64::new(0));
@@ -2141,7 +2092,7 @@ mod tests {
             count.fetch_add(1, Ordering::SeqCst);
         }));
         let told = || told.load(Ordering::SeqCst);
-        s.quiet_hours(None);
+        s.tell_muted();
         assert_eq!(told(), 0, "still not muted");
         s.mute(None);
         assert_eq!(told(), 1, "muted");
@@ -2152,7 +2103,7 @@ mod tests {
         s.mute(Some(Duration::from_millis(30)));
         assert_eq!(told(), 3);
         std::thread::sleep(Duration::from_millis(60));
-        s.quiet_hours(None);
+        s.tell_muted();
         assert_eq!(told(), 4, "ended by itself");
     }
 

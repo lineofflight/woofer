@@ -1,5 +1,5 @@
-//! Settings. `voice`, `volume`, `quiet_hours` and `character` come from the `[speech]`
-//! table of `$XDG_CONFIG_HOME/woofer/config.toml`
+//! Settings. `voice`, `volume` and `character` come from the `[speech]` table of
+//! `$XDG_CONFIG_HOME/woofer/config.toml`
 //! (`~/.config/woofer/config.toml` when unset, macOS included), which the
 //! daemon reads again whenever it changes (see `project`). A
 //! `[projects."<dir>"]` entry in it can change the `voice` for the agents
@@ -12,7 +12,6 @@
 //! beside that file (see `vocabulary`). listen reads the same two files:
 //! what is there for it alone, its `[dictation]` table, is left as it is.
 
-use crate::mute::Window;
 use crate::settings::{self, SETTINGS};
 use crate::vocabulary::{Respelling, Vocabulary};
 use crate::voices::{self, Voice};
@@ -56,8 +55,6 @@ pub struct Settings {
     pub voice: &'static Voice,
     /// How loud speech plays, 1.0 being the loudest say plays it.
     pub volume: f64,
-    /// The hours of every day agents are muted in, if any.
-    pub quiet_hours: Option<Window>,
 }
 
 impl Default for Settings {
@@ -65,7 +62,6 @@ impl Default for Settings {
         Self {
             voice: voices::default_voice(),
             volume: DEFAULT_VOLUME,
-            quiet_hours: None,
         }
     }
 }
@@ -76,7 +72,6 @@ impl Settings {
         Self {
             voice: file.voice.unwrap_or(self.voice),
             volume: file.volume.unwrap_or(self.volume),
-            quiet_hours: file.quiet_hours.unwrap_or(self.quiet_hours),
         }
     }
 }
@@ -89,8 +84,6 @@ impl Settings {
 pub struct Overrides {
     pub voice: Option<&'static Voice>,
     pub volume: Option<f64>,
-    /// `Some(None)` where the table turns them off.
-    pub quiet_hours: Option<Option<Window>>,
 }
 
 impl Overrides {
@@ -100,7 +93,6 @@ impl Overrides {
         Ok(Self {
             voice: voice.map(settings::voice).transpose()?,
             volume: volume.map(|n| settings::VOLUME.number(n)).transpose()?,
-            quiet_hours: None,
         })
     }
 
@@ -312,8 +304,6 @@ pub struct Config {
     pub voice: &'static Voice,
     /// How loud speech plays, 1.0 being the loudest say plays it.
     pub volume: f64,
-    /// The hours of every day agents are muted in, if any.
-    pub quiet_hours: Option<Window>,
     pub speak_max_chars: usize,
     /// The user's vocabulary. The defaults have none.
     pub vocabulary: Vocabulary,
@@ -333,7 +323,6 @@ impl Default for Config {
             port: common::DEFAULT_PORT,
             voice: voices::default_voice(),
             volume: DEFAULT_VOLUME,
-            quiet_hours: None,
             speak_max_chars: 600,
             vocabulary: Vocabulary::default(),
             projects: Vec::new(),
@@ -353,7 +342,6 @@ impl Config {
         Settings {
             voice: self.voice,
             volume: self.volume,
-            quiet_hours: self.quiet_hours,
         }
     }
 
@@ -444,15 +432,10 @@ impl Config {
         let agents = agents
             .map(|agents| Agent::parse_all(agents, user, &mut warnings))
             .unwrap_or_default();
-        let Settings {
-            voice,
-            volume,
-            quiet_hours,
-        } = user;
+        let Settings { voice, volume } = user;
         let config = Self {
             voice,
             volume,
-            quiet_hours,
             projects,
             agents,
             character,
@@ -630,37 +613,6 @@ mod tests {
     }
 
     #[test]
-    fn quiet_hours_are_a_window_of_the_day_or_off() {
-        let (c, warnings) = parse("[speech]\nquiet_hours = \"22:00-07:00\"");
-        assert_eq!(c.quiet_hours, crate::mute::hours("22:00-07:00").unwrap());
-        assert!(c.quiet_hours.is_some());
-        assert_eq!(c.settings().quiet_hours, c.quiet_hours);
-        assert!(warnings.is_empty(), "{warnings:?}");
-
-        for text in ["", "[speech]\nquiet_hours = \"off\""] {
-            let (c, warnings) = parse(text);
-            assert_eq!(c.quiet_hours, None, "{text}");
-            assert!(warnings.is_empty(), "{warnings:?}");
-        }
-
-        let (c, warnings) = parse("[speech]\nquiet_hours = \"soon\"\nvolume = 0.5");
-        assert_eq!((c.quiet_hours, c.volume), (None, 0.5));
-        assert_eq!(
-            warnings,
-            [
-                "speech.quiet_hours: \"soon\" is neither off nor a window of the day; try 22:00-07:00; using off"
-            ]
-        );
-        let (_, warnings) = parse("[speech]\nquiet_hours = 22");
-        assert_eq!(
-            warnings,
-            ["speech.quiet_hours: expected a string, found integer; using off"]
-        );
-        let (_, warnings) = parse("[agents.codex]\nquiet_hours = \"22:00-07:00\"");
-        assert_eq!(warnings.len(), 1, "an agent has none: {warnings:?}");
-    }
-
-    #[test]
     fn any_voice_is_a_voice_whatever_its_language() {
         for id in ["estelle", "alba", "azelma"] {
             let (c, warnings) = parse(&format!("[speech]\nvoice = \"{id}\""));
@@ -812,11 +764,12 @@ mod tests {
 
     /// A setting at the top of the file, where speech's were before they
     /// had a table, or one of listen's old table, is unknown, as any
-    /// other key is; so is a setting removed since, such as `speed`.
+    /// other key is; so is a setting removed since, such as `speed` or
+    /// `quiet_hours`.
     #[test]
     fn a_setting_outside_its_table_is_an_unknown_key() {
         let (c, warnings) = parse(
-            "voice = \"jane\"\nvolume = 0.5\ncharacter = \"Calm.\"\nkey = \"fn\"\n\n[listen]\nkey = \"fn\"\n\n[speech]\nspeed = 1.2\n",
+            "voice = \"jane\"\nvolume = 0.5\ncharacter = \"Calm.\"\nkey = \"fn\"\n\n[listen]\nkey = \"fn\"\n\n[speech]\nspeed = 1.2\nquiet_hours = \"22:00-07:00\"\n",
         );
         assert_eq!(
             (c.voice.id, c.volume, c.character),
@@ -826,6 +779,7 @@ mod tests {
         assert_eq!(
             warnings,
             [
+                "speech.quiet_hours: unknown key, ignored",
                 "speech.speed: unknown key, ignored",
                 "character: unknown key, ignored",
                 "key: unknown key, ignored",
@@ -1019,7 +973,6 @@ mod tests {
             Ok(Overrides {
                 voice: Some(voice("eve")),
                 volume: Some(0.5),
-                quiet_hours: None,
             })
         );
         assert_eq!(Overrides::new(None, Some(0.1)).unwrap().volume, Some(0.1));
