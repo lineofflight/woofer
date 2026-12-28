@@ -1,7 +1,7 @@
 import AppKit
 import WooferMenuBarKit
 
-/// Live Mode's switch, drawn here: AppKit grays a stock NSSwitch out
+/// Speech's switch, drawn here: AppKit grays a stock NSSwitch out
 /// whenever another app is in front, as one is while the menu is open, so
 /// its color would come and go. This one is the accent color when on and
 /// a light gray when off, with a white knob, whatever is in front, and
@@ -82,7 +82,7 @@ final class PillSwitch: NSView {
     }
 
     /// Flips it, if it can be: clicked, it is the line it is on that
-    /// takes the click (`LiveView`).
+    /// takes the click (`SpeechView`).
     @discardableResult
     func press() -> Bool {
         guard isEnabled else { return false }

@@ -3,29 +3,13 @@ import Testing
 @testable import WooferMenuBarKit
 
 @Suite struct MenuTests {
-    func status(running: Bool = true, muted: Bool = false, dictation: DictationState = .on, live: Bool = false, recent: [MuteChoice] = [], mutedUntil: String? = nil, grants: Grants? = nil) -> Status {
-        Status(running: running, muted: muted, dictation: dictation, live: live, recentMutes: recent, mutedUntil: mutedUntil, grants: grants)
+    func status(running: Bool = true, muted: Bool = false, dictation: DictationState = .on, live: Bool = false, mutedUntil: String? = nil, grants: Grants? = nil) -> Status {
+        Status(running: running, muted: muted, dictation: dictation, live: live, mutedUntil: mutedUntil, grants: grants)
     }
 
-    let off = MenuEntry.live(LiveSwitch(on: false, enabled: true, subtitle: "Off"))
-
-    /// A calendar no machine's settings move.
-    let calendar: Calendar = {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "UTC")!
-        return calendar
-    }()
-
-    func at(_ hour: Int, _ minute: Int = 0) -> Date {
-        calendar.date(from: DateComponents(year: 2026, month: 12, day: 9, hour: hour, minute: minute))!
-    }
-
-    /// The dropdown at noon.
-    func dropdown(status: Status?, history: [Dictation], pending: String? = nil, turningLive: Bool? = nil, updates: Bool = false) -> [MenuEntry] {
-        menuEntries(status: status, history: history, pending: pending, turningLive: turningLive, updates: updates, now: at(12), calendar: calendar)
-    }
-
-    var plain: [MuteItem] { muteItems(recent: [], now: at(12), calendar: calendar) }
+    let on = MenuEntry.speech(SpeechSwitch(on: true, enabled: true, subtitle: "On"))
+    let startLive = MenuEntry.live(title: "Start Live Mode", turnsOn: true, enabled: true)
+    let noLive = MenuEntry.live(title: "Start Live Mode", turnsOn: true, enabled: false)
 
     let two = [
         Dictation(number: 1, at: 2, ago: "just now", text: "fix the test"),
@@ -33,10 +17,10 @@ import Testing
     ]
 
     /// Dictation's switch is on Settings' You tab, not here.
-    @Test func liveModeComesFirstThenHistoryThenMuteThenSettingsAndQuit() {
-        let entries = dropdown(status: status(), history: two)
+    @Test func speechComesFirstThenHistoryThenLiveModeThenSettingsAndQuit() {
+        let entries = menuEntries(status: status(), history: two)
         #expect(entries == [
-            off,
+            on,
             .separator,
             .disabled("Add to clipboard"),
             .separator,
@@ -45,7 +29,7 @@ import Testing
             .separator,
             .deleteHistory,
             .separator,
-            .mute(items: plain, enabled: true),
+            startLive,
             .separator,
             .settings,
             .checkForUpdates(enabled: false),
@@ -56,19 +40,19 @@ import Testing
     /// Whether or not woofer runs: the app updates itself.
     @Test func updatesAreCheckedForOnlyWhenTheAppCan() {
         for status in [status(), status(running: false), nil] {
-            #expect(dropdown(status: status, history: [], updates: true).suffix(2) == [.checkForUpdates(enabled: true), .quit])
-            #expect(dropdown(status: status, history: [], updates: false).suffix(2) == [.checkForUpdates(enabled: false), .quit])
+            #expect(menuEntries(status: status, history: [], updates: true).suffix(2) == [.checkForUpdates(enabled: true), .quit])
+            #expect(menuEntries(status: status, history: [], updates: false).suffix(2) == [.checkForUpdates(enabled: false), .quit])
         }
     }
 
     @Test func noHistoryShowsNothingOfIt() {
-        let entries = dropdown(status: status(), history: [])
-        #expect(entries.prefix(3) == [off, .separator, .mute(items: plain, enabled: true)])
+        let entries = menuEntries(status: status(), history: [])
+        #expect(entries.prefix(3) == [on, .separator, startLive])
     }
 
     @Test func aLabelIsTheDictationOnOneLineCutShort() {
         let long = Dictation(number: 1, at: 0, ago: "", text: String(repeating: "word ", count: 20))
-        let entries = dropdown(status: status(), history: [long])
+        let entries = menuEntries(status: status(), history: [long])
         guard case .dictation(_, let label) = entries[4] else {
             Issue.record("no dictation")
             return
@@ -77,99 +61,23 @@ import Testing
         #expect(label.hasSuffix("…"))
     }
 
-    @Test func mutedOffersUnmute() {
-        let entries = dropdown(status: status(muted: true), history: [])
-        #expect(entries[2...3] == [.disabled("Muted"), .unmute])
-    }
-
-    @Test func aTimedMuteSaysUntilWhenAboveUnmute() {
-        let entries = dropdown(status: status(muted: true, mutedUntil: "14:30"), history: [])
-        #expect(entries[2...3] == [.disabled("Muted until 14:30"), .unmute])
-    }
-
     /// Stopped, or `woofer status` not answering: each says which.
-    @Test func notRunningOrNotAnsweringDisablesMuteAndSaysSo() {
+    @Test func notRunningOrNotAnsweringDisablesLiveModeAndSaysSo() {
         for (status, line) in [(status(running: false), "Woofer is not running"), (nil, "Can't reach Woofer")] {
-            let entries = dropdown(status: status, history: two)
+            let entries = menuEntries(status: status, history: two)
             #expect(entries[9] == .disabled(line))
-            #expect(entries[10] == .mute(items: plain, enabled: false))
+            #expect(entries[10] == noLive)
             #expect(entries.suffix(4) == [.separator, .settings, .checkForUpdates(enabled: false), .quit])
         }
     }
 
-    @Test func anActionStillRunningShowsAsALineAboveMute() {
-        let entries = dropdown(status: status(), history: two, pending: "deleting the history…")
+    @Test func anActionStillRunningShowsAsALineAboveLiveMode() {
+        let entries = menuEntries(status: status(), history: two, pending: "deleting the history…")
         #expect(entries[8] == .separator)
         #expect(entries[9] == .disabled("deleting the history…"))
-        #expect(entries[10] == .mute(items: plain, enabled: true))
-        let none = dropdown(status: status(), history: [], pending: "muting agents…")
-        #expect(none[2] == .disabled("muting agents…"))
-    }
-
-    /// Before any is remembered, by day: 5 minutes and 1 hour, then one
-    /// asking for a time, and until unmuted under a separator.
-    @Test func theMuteSubmenuOffersSpansATimeAndUntilUnmuted() {
-        #expect(plain == [
-            .choice(MuteChoice(title: "5 minutes", argument: "5m")),
-            .choice(MuteChoice(title: "1 hour", argument: "1h")),
-            .separator,
-            .untilTime,
-            .separator,
-            .untilUnmuted,
-        ])
-    }
-
-    /// From 18:00 to 05:00 it also offers until morning.
-    @Test func eveningAndNightOfferUntilMorning() {
-        for now in [at(18), at(23, 59), at(1), at(4, 59)] {
-            #expect(muteItems(recent: [], now: now, calendar: calendar) == [
-                .choice(MuteChoice(title: "5 minutes", argument: "5m")),
-                .choice(MuteChoice(title: "1 hour", argument: "1h")),
-                .choice(MuteChoice(title: "Until morning", argument: "08:00")),
-                .separator,
-                .untilTime,
-                .separator,
-                .untilUnmuted,
-            ])
-        }
-        for now in [at(5), at(17, 59)] {
-            #expect(muteItems(recent: [], now: now, calendar: calendar) == plain)
-        }
-        let menu = menuEntries(status: status(), history: [], now: at(1), calendar: calendar)
-        #expect(menu[2] == .mute(items: muteItems(recent: [], now: at(1), calendar: calendar), enabled: true))
-    }
-
-    /// The usual ones stay put; other ones asked for go under Until…,
-    /// newest first, each once, 3 at most.
-    @Test func recentMutesOfTheUsersOwnGoUnderUntil() {
-        let recent = [
-            MuteChoice(title: "45 minutes", argument: "45m"),
-            MuteChoice(title: "1 hour", argument: "1h"),
-            MuteChoice(title: "45 minutes", argument: "45m"),
-            MuteChoice(title: "Until 18:30", argument: "18:30"),
-        ]
-        #expect(muteItems(recent: recent, now: at(12), calendar: calendar) == [
-            .choice(MuteChoice(title: "5 minutes", argument: "5m")),
-            .choice(MuteChoice(title: "1 hour", argument: "1h")),
-            .separator,
-            .untilTime,
-            .choice(MuteChoice(title: "45 minutes", argument: "45m")),
-            .choice(MuteChoice(title: "Until 18:30", argument: "18:30")),
-            .separator,
-            .untilUnmuted,
-        ])
-        let five = ["2h", "3h", "4h", "5h", "6h"].map { MuteChoice(title: $0, argument: $0) }
-        #expect(muteItems(recent: five, now: at(12), calendar: calendar) == Array(plain.prefix(4)) + five.prefix(3).map(MuteItem.choice) + [.separator, .untilUnmuted])
-        let entries = dropdown(status: status(recent: recent), history: [])
-        #expect(entries[2] == .mute(items: muteItems(recent: recent, now: at(12), calendar: calendar), enabled: true))
-    }
-
-    /// Until morning is a usual one only when it is offered; by day, one
-    /// asked for is listed as any other.
-    @Test func untilMorningAskedForIsNotListedTwice() {
-        let morning = MuteChoice(title: "Until 08:00", argument: "08:00")
-        #expect(muteItems(recent: [morning], now: at(23), calendar: calendar) == muteItems(recent: [], now: at(23), calendar: calendar))
-        #expect(muteItems(recent: [morning], now: at(12), calendar: calendar).contains(.choice(morning)))
+        #expect(entries[10] == startLive)
+        let none = menuEntries(status: status(), history: [], pending: "starting live mode…")
+        #expect(none[2] == .disabled("starting live mode…"))
     }
 
     /// You's switch: on while dictation is on or on its way, the rest of the
@@ -205,54 +113,86 @@ import Testing
         }
     }
 
-    /// Live Mode's switch, at the top: on while dictation listens in live
-    /// mode, the line under it saying so.
-    @Test func theLiveSwitchFollowsLiveMode() {
-        #expect(liveSwitch(status: status(live: true), turning: nil) == LiveSwitch(on: true, enabled: true, subtitle: "Listening"))
-        #expect(liveSwitch(status: status(live: false), turning: nil) == LiveSwitch(on: false, enabled: true, subtitle: "Off"))
-        #expect(menuEntries(status: status(live: true), history: two).first == .live(LiveSwitch(on: true, enabled: true, subtitle: "Listening")))
+    /// Speech's switch, at the top: on while agents are heard, the line
+    /// under it saying until when they are not, as a mute by an agent or
+    /// `woofer mute` may have an end.
+    @Test func theSpeechSwitchIsOnUnlessMuted() {
+        #expect(speechSwitch(status: status(), turning: nil) == SpeechSwitch(on: true, enabled: true, subtitle: "On"))
+        #expect(speechSwitch(status: status(muted: true), turning: nil) == SpeechSwitch(on: false, enabled: true, subtitle: "Muted"))
+        #expect(speechSwitch(status: status(muted: true, mutedUntil: "14:30"), turning: nil) == SpeechSwitch(on: false, enabled: true, subtitle: "Muted until 14:30"))
+        #expect(menuEntries(status: status(muted: true), history: two).first == .speech(SpeechSwitch(on: false, enabled: true, subtitle: "Muted")))
+    }
+
+    /// It is speech's alone: dictation off or waiting leaves it be.
+    @Test func theSpeechSwitchNeedsNoDictation() {
+        for state in [DictationState.off, .starting, .waiting, .failed] {
+            #expect(menuEntries(status: status(dictation: state), history: []).first == on, "\(state)")
+        }
+    }
+
+    @Test func theSpeechSwitchIsHeldWhileTurning() {
+        #expect(speechSwitch(status: status(muted: true, mutedUntil: "14:30"), turning: true) == SpeechSwitch(on: true, enabled: false, subtitle: "Unmuting…"))
+        #expect(speechSwitch(status: status(), turning: false) == SpeechSwitch(on: false, enabled: false, subtitle: "Muting…"))
+        let entries = menuEntries(status: status(), history: [], turningSpeech: false)
+        #expect(entries.first == .speech(SpeechSwitch(on: false, enabled: false, subtitle: "Muting…")))
+    }
+
+    /// Why is said once, on the line below, not under Speech too.
+    @Test func notRunningOrNotAnsweringSpeechIsJustOff() {
+        let held = SpeechSwitch(on: false, enabled: false, subtitle: "Off")
+        for (status, line) in [(status(running: false), "Woofer is not running"), (nil, "Can't reach Woofer")] {
+            #expect(speechSwitch(status: status, turning: nil) == held)
+            #expect(speechSwitch(status: status, turning: true) == held)
+            #expect(menuEntries(status: status, history: []).prefix(4) == [.speech(held), .separator, .disabled(line), noLive])
+        }
+    }
+
+    /// Muted or unmuted by an agent or `woofer mute`, with the menu open:
+    /// the menu changes in the switch alone, redrawn in place.
+    @Test func speechMutedElsewhereChangesTheSwitchAlone() {
+        let before = menuEntries(status: status(), history: two)
+        #expect(onlySpeechChanged(before, menuEntries(status: status(muted: true, mutedUntil: "14:30"), history: two)))
+        #expect(!onlySpeechChanged(before, before), "nothing changed")
+        #expect(!onlySpeechChanged(before, menuEntries(status: status(muted: true), history: [])))
+        #expect(!onlySpeechChanged(before, menuEntries(status: status(muted: true, live: true), history: two)))
+    }
+
+    /// Flipped, the switch is held until `woofer mute` or `unmute`
+    /// answers, then free again at once, where it was flipped to, unless
+    /// that failed: not after the next read of the status.
+    @Test func theSpeechSwitchIsFreeOnceWooferAnswers() {
+        let timed = status(muted: true, mutedUntil: "14:30")
+        #expect(answered(timed, muted: false, failed: false) == status())
+        #expect(answered(status(), muted: true, failed: false) == status(muted: true))
+        #expect(answered(timed, muted: true, failed: false) == status(muted: true), "without an end now")
+        #expect(answered(timed, muted: false, failed: true) == timed)
+        #expect(answered(nil, muted: true, failed: false) == nil)
+    }
+
+    /// Live Mode is a line that says what clicking it does.
+    @Test func theLiveLineStartsOrStopsLiveMode() {
+        #expect(menuEntries(status: status(), history: [])[2] == startLive)
+        #expect(menuEntries(status: status(live: true), history: [])[2] == .live(title: "Stop Live Mode", turnsOn: false, enabled: true))
+    }
+
+    @Test func liveModeWaitsForDictation() {
+        for state in [DictationState.off, .starting, .waiting, .failed] {
+            #expect(menuEntries(status: status(dictation: state, live: true), history: []).suffix(5).first == noLive, "\(state)")
+        }
     }
 
     /// Turned on or off by the key or `woofer live`, as `woofer now`
     /// says, with the menu open: the status changes in that alone, and
-    /// so does the menu, which redraws the switch in place.
-    @Test func liveModeTurnedElsewhereChangesTheSwitchAlone() {
-        let recent = [MuteChoice(title: "45 minutes", argument: "45m")]
-        let was = status(recent: recent)
-        let now = was.with(live: true)
-        #expect(now == status(live: true, recent: recent))
-        let before = menuEntries(status: was, history: two)
-        let after = menuEntries(status: now, history: two)
-        #expect(after.first == .live(LiveSwitch(on: true, enabled: true, subtitle: "Listening")))
-        #expect(onlyLiveChanged(before, after))
-        #expect(!onlyLiveChanged(before, before), "nothing changed")
-        #expect(!onlyLiveChanged(before, menuEntries(status: now, history: [])))
+    /// the line follows.
+    @Test func liveModeTurnedElsewhereChangesItsLine() {
+        let now = status(muted: true, mutedUntil: "14:30").with(live: true)
+        #expect(now == status(muted: true, live: true, mutedUntil: "14:30"))
+        #expect(menuEntries(status: now, history: []).contains(.live(title: "Stop Live Mode", turnsOn: false, enabled: true)))
     }
 
-    /// Flipped, the switch is held until `woofer live` answers, then
-    /// free again at once, where it was flipped to, unless that failed:
-    /// not after the next read of the status.
-    @Test func theLiveSwitchIsFreeOnceWooferAnswers() {
-        let on = answered(status(), live: true, failed: false)
-        #expect(on == status(live: true))
-        #expect(liveSwitch(status: on, turning: nil) == LiveSwitch(on: true, enabled: true, subtitle: "Listening"))
-        #expect(answered(status(live: true), live: false, failed: false) == status(live: false))
-        #expect(answered(status(), live: true, failed: true) == status())
-        #expect(answered(nil, live: true, failed: false) == nil)
-    }
-
-    @Test func liveModeWaitsForDictation() {
-        for state in [DictationState.off, .failed] {
-            #expect(liveSwitch(status: status(dictation: state), turning: nil) == LiveSwitch(on: false, enabled: false, subtitle: "Dictation is off"), "\(state)")
-        }
-        #expect(liveSwitch(status: status(dictation: .starting), turning: nil) == LiveSwitch(on: false, enabled: false, subtitle: "Dictation is starting"))
-        #expect(liveSwitch(status: status(dictation: .waiting), turning: nil) == LiveSwitch(on: false, enabled: false, subtitle: "Needs permissions"))
-    }
-
-    /// While dictation waits, a line under Live Mode names what it waits
+    /// While dictation waits, a line under Speech names what it waits
     /// for, and opens You.
     @Test func waitingForPermissionsOffersToGrantThem() {
-        let held = MenuEntry.live(LiveSwitch(on: false, enabled: false, subtitle: "Needs permissions"))
         let cases: [(Grants?, macOS27: Bool, title: String)] = [
             (Grants(accessibility: true, microphone: .notAsked), false, "Grant Microphone permission…"),
             (Grants(accessibility: true, microphone: .denied), true, "Grant Microphone permission…"),
@@ -265,33 +205,17 @@ import Testing
         ]
         for (grants, macOS27, title) in cases {
             let waiting = status(dictation: .waiting, grants: grants)
-            let entries = menuEntries(status: waiting, history: two, macOS27: macOS27, now: at(12), calendar: calendar)
-            #expect(entries.prefix(5) == [held, .separator, .permissions(title: title), .separator, .disabled("Add to clipboard")])
+            let entries = menuEntries(status: waiting, history: two, macOS27: macOS27)
+            #expect(entries.prefix(5) == [on, .separator, .permissions(title: title), .separator, .disabled("Add to clipboard")])
         }
     }
 
     @Test func onlyWaitingOffersToGrantPermissions() {
         let missing = Grants(accessibility: false, microphone: .denied)
         for state in [DictationState.off, .starting, .on, .failed] {
-            for entry in dropdown(status: status(dictation: state, grants: missing), history: two) {
+            for entry in menuEntries(status: status(dictation: state, grants: missing), history: two) {
                 if case .permissions = entry { Issue.record("offered while \(state)") }
             }
-        }
-    }
-
-    @Test func theLiveSwitchIsHeldWhileTurning() {
-        #expect(liveSwitch(status: status(), turning: true) == LiveSwitch(on: true, enabled: false, subtitle: "Turning on…"))
-        #expect(liveSwitch(status: status(live: true), turning: false) == LiveSwitch(on: false, enabled: false, subtitle: "Turning off…"))
-        let entries = menuEntries(status: status(), history: [], turningLive: true)
-        #expect(entries.first == .live(LiveSwitch(on: true, enabled: false, subtitle: "Turning on…")))
-    }
-
-    /// Why is said once, on the line below, not under Live Mode too.
-    @Test func notRunningOrNotAnsweringLiveModeIsJustOff() {
-        let held = LiveSwitch(on: false, enabled: false, subtitle: "Off")
-        for (status, line) in [(status(running: false), "Woofer is not running"), (nil, "Can't reach Woofer")] {
-            #expect(liveSwitch(status: status, turning: nil) == held)
-            #expect(dropdown(status: status, history: []).prefix(3) == [.live(held), .separator, .disabled(line)])
         }
     }
 }

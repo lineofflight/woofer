@@ -2,7 +2,7 @@ import CoreGraphics
 import Testing
 @testable import WooferMenuBarKit
 
-/// Live Mode's switch in the menu: its track and where its knob sits.
+/// Speech's switch in the menu: its track and where its knob sits.
 @Suite struct PillTests {
     /// About a fifth bigger than macOS's own 36 by 20, its inset scaled
     /// with it.
@@ -33,8 +33,8 @@ import Testing
     /// height its words do.
     @Test func theLineKeepsTheMenusWidth() {
         let stretched = CGSize(width: 300, height: 36)
-        #expect(liveLineSize(now: stretched, fitting: CGSize(width: 180, height: 36)) == CGSize(width: 300, height: 36))
-        #expect(liveLineSize(now: stretched, fitting: CGSize(width: 320, height: 38)) == CGSize(width: 320, height: 38))
-        #expect(liveLineSize(now: .zero, fitting: CGSize(width: 180, height: 36)) == CGSize(width: 180, height: 36))
+        #expect(speechLineSize(now: stretched, fitting: CGSize(width: 180, height: 36)) == CGSize(width: 300, height: 36))
+        #expect(speechLineSize(now: stretched, fitting: CGSize(width: 320, height: 38)) == CGSize(width: 320, height: 38))
+        #expect(speechLineSize(now: .zero, fitting: CGSize(width: 180, height: 36)) == CGSize(width: 180, height: 36))
     }
 }

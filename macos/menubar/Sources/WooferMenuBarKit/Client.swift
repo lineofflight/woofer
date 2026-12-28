@@ -140,9 +140,9 @@ public final class Client {
         failure(["history", "clear"])
     }
 
-    /// `woofer mute` for `span`, or until unmuted without one.
-    public func mute(_ span: String?) -> String? {
-        failure(["mute"] + (span.map { [$0] } ?? []))
+    /// `woofer mute`, until unmuted.
+    public func mute() -> String? {
+        failure(["mute"])
     }
 
     public func unmute() -> String? {

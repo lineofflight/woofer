@@ -44,15 +44,11 @@ import Testing
         #expect(!DictationState.failed.isOn)
     }
 
-    /// The last mutes asked for, newest first, as `woofer status --json`
-    /// lists them; none from a woofer older than that.
-    @Test func theRecentMutesAreDecoded() throws {
-        let json = #"{"daemon": null, "speech": null, "recent_mutes": [{"when": "45m", "title": "45 minutes"}, {"when": "18:30", "title": "Until 18:30"}]}"#
-        #expect(try Status.decode(json).recentMutes == [
-            MuteChoice(title: "45 minutes", argument: "45m"),
-            MuteChoice(title: "Until 18:30", argument: "18:30"),
-        ])
-        #expect(try Status.decode(running).recentMutes == [])
+    /// woofer lists the last mutes asked for too, which the menu has no
+    /// use for.
+    @Test func recentMutesAreIgnored() throws {
+        let json = #"{"daemon": null, "speech": {"muted": true}, "recent_mutes": [{"when": "45m", "title": "45 minutes"}]}"#
+        #expect(try Status.decode(json) == Status(running: false, muted: true, dictation: .off))
     }
 
     /// When a mute ends, timed by a span or a time, as the zone's clock

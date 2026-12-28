@@ -7,7 +7,7 @@ import WooferMenuBarKit
 /// status --json` and `woofer history --json` have answered, off the main
 /// thread, when they changed anything; each action runs its `woofer`
 /// command on a queue of its own, so the reads keep landing while one
-/// takes long, shows as a line meanwhile, or Live Mode's switch held, and
+/// takes long, shows as a line meanwhile, or Speech's switch held, and
 /// refreshes after. The icon follows what `Hud` hears woofer doing.
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// `woofer`, beside this app's executable or wherever it is
@@ -39,14 +39,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// no action is.
     private var starting: String?
     private var autostart: Autostart
-    /// What Live Mode is being turned to while `woofer live` runs, the
-    /// switch held there until it ends.
-    private var turningLive: Bool?
-    /// Live Mode's line, the same one each rebuild.
-    private let liveView = LiveView()
-    private lazy var liveItem: NSMenuItem = {
+    /// What Speech is being turned to while `woofer unmute` or `mute` runs,
+    /// the switch held there until it ends.
+    private var turningSpeech: Bool?
+    /// Speech's line, the same one each rebuild.
+    private let speechView = SpeechView()
+    private lazy var speechItem: NSMenuItem = {
         let item = NSMenuItem()
-        item.view = liveView
+        item.view = speechView
         return item
     }()
     /// Where `woofer` is asked how it is: one read at a time, never on
@@ -137,7 +137,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         menu.delegate = self
         menu.autoenablesItems = false
-        liveView.onFlip = { [weak self] in self?.turnLive($0) }
+        speechView.onFlip = { [weak self] in self?.turnSpeech($0) }
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.toolTip = "Woofer"
         item.menu = menu
@@ -224,7 +224,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// Live mode on or off as `woofer now` says, which may have turned by
-    /// the key or `woofer live` while the menu is open: its switch follows.
+    /// the key or `woofer live` while the menu is open: its line follows.
     private func liveTurned(_ live: Bool) {
         guard let status, status.live != live else { return }
         self.status = status.with(live: live)
@@ -232,27 +232,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// The dropdown, from the last status and history, drawn again only
-    /// when something changed: Live Mode's line alone, in place.
+    /// when something changed: Speech's line alone, in place.
     private func rebuild() {
         let entries: [MenuEntry] = if client == nil {
             [.disabled("Woofer is not installed"), .separator, .quit]
         } else {
-            menuEntries(status: status, history: history, pending: pending ?? starting, turningLive: turningLive, updates: settings.updater?.canCheck ?? false, macOS27: onMacOS27)
+            menuEntries(status: status, history: history, pending: pending ?? starting, turningSpeech: turningSpeech, updates: settings.updater?.canCheck ?? false, macOS27: onMacOS27)
         }
-        if !menu.items.isEmpty && onlyLiveChanged(shown, entries) {
-            for case .live(let state) in entries {
-                liveView.show(state)
+        if !menu.items.isEmpty && onlySpeechChanged(shown, entries) {
+            for case .speech(let state) in entries {
+                speechView.show(state)
             }
             shown = entries
             return
         }
         guard entries != shown || menu.items.isEmpty else { return }
         shown = entries
-        // Live Mode's line stays in the menu as the rest is drawn again, as
+        // Speech's line stays in the menu as the rest is drawn again, as
         // the status and history come in once it opens: a click on it then
         // would be lost with it.
         var keep = false
-        if case .live = entries.first, menu.items.first === liveItem {
+        if case .speech = entries.first, menu.items.first === speechItem {
             keep = true
         }
         while menu.items.count > (keep ? 1 : 0) {
@@ -260,10 +260,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         for entry in entries {
             switch entry {
-            case .live(let state):
-                liveView.show(state)
+            case .speech(let state):
+                speechView.show(state)
                 if !keep {
-                    menu.addItem(liveItem)
+                    menu.addItem(speechItem)
                 }
             case .permissions(let title):
                 let item = NSMenuItem(title: title, action: #selector(openPermissions), keyEquivalent: "")
@@ -282,35 +282,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 menu.addItem(.separator())
             case .disabled(let text):
                 menu.addItem(disabled(text))
-            case .mute(let items, let enabled):
-                let item = NSMenuItem(title: "Mute", action: nil, keyEquivalent: "")
-                let submenu = NSMenu(title: "Mute")
-                submenu.autoenablesItems = false
-                for entry in items {
-                    switch entry {
-                    case .choice(let choice):
-                        let span = NSMenuItem(title: choice.title, action: #selector(mute(_:)), keyEquivalent: "")
-                        span.target = self
-                        span.representedObject = choice.argument
-                        submenu.addItem(span)
-                    case .untilTime:
-                        let until = NSMenuItem(title: "Until…", action: #selector(muteUntil), keyEquivalent: "")
-                        until.target = self
-                        submenu.addItem(until)
-                    case .separator:
-                        submenu.addItem(.separator())
-                    case .untilUnmuted:
-                        let untimed = NSMenuItem(title: "Until unmuted", action: #selector(mute(_:)), keyEquivalent: "")
-                        untimed.target = self
-                        submenu.addItem(untimed)
-                    }
-                }
-                item.submenu = submenu
-                item.isEnabled = enabled
-                menu.addItem(item)
-            case .unmute:
-                let item = NSMenuItem(title: "Unmute", action: #selector(unmute), keyEquivalent: "")
+            case .live(let title, let turnsOn, let enabled):
+                let item = NSMenuItem(title: title, action: turnsOn ? #selector(startLive) : #selector(stopLive), keyEquivalent: "")
                 item.target = self
+                item.isEnabled = enabled
                 menu.addItem(item)
             case .settings:
                 let item = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
@@ -334,9 +309,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard #available(macOS 27, *) else { return }
         for item in menu.items {
             item.preferredImageVisibility = .hidden
-            if let submenu = item.submenu {
-                hideImages(submenu)
-            }
         }
     }
 
@@ -361,45 +333,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         run("delete the history", doing: "deleting the history…") { $0.deleteHistory() }
     }
 
-    @objc private func mute(_ sender: NSMenuItem) {
-        let span = sender.representedObject as? String
-        run("mute agents", doing: "muting agents…") { $0.mute(span) }
+    @objc private func startLive() {
+        run("start live mode", doing: "starting live mode…") { $0.live(on: true) }
     }
 
-    /// Until…: asks for a time of day, the next hour to start with, and
-    /// mutes until the clock next reads it.
-    @objc private func muteUntil() {
-        let picker = NSDatePicker()
-        picker.datePickerStyle = .textFieldAndStepper
-        picker.datePickerElements = .hourMinute
-        picker.dateValue = Calendar.current.nextDate(
-            after: Date(), matching: DateComponents(minute: 0), matchingPolicy: .nextTime
-        ) ?? Date()
-        picker.sizeToFit()
-        let alert = NSAlert()
-        alert.messageText = "Mute agents until"
-        alert.accessoryView = picker
-        alert.addButton(withTitle: "Mute")
-        alert.addButton(withTitle: "Cancel")
-        NSApp.activate(ignoringOtherApps: true)
-        alert.window.initialFirstResponder = picker
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        let time = Calendar.current.dateComponents([.hour, .minute], from: picker.dateValue)
-        let argument = String(format: "%02d:%02d", time.hour ?? 0, time.minute ?? 0)
-        run("mute agents", doing: "muting agents…") { $0.mute(argument) }
+    @objc private func stopLive() {
+        run("stop live mode", doing: "stopping live mode…") { $0.live(on: false) }
     }
 
-    @objc private func unmute() {
-        run("unmute agents", doing: "unmuting agents…") { $0.unmute() }
-    }
-
-    /// Live Mode's switch, flipped: the menu stays open, the switch held
-    /// until `woofer live` has answered.
-    private func turnLive(_ on: Bool) {
-        turningLive = on
-        run("turn live mode \(on ? "on" : "off")", { $0.live(on: on) }) { failed in
-            self.turningLive = nil
-            self.status = answered(self.status, live: on, failed: failed)
+    /// Speech's switch, flipped: the menu stays open, the switch held
+    /// until `woofer unmute` or `mute` has answered.
+    private func turnSpeech(_ on: Bool) {
+        turningSpeech = on
+        run(on ? "unmute agents" : "mute agents", { on ? $0.unmute() : $0.mute() }) { failed in
+            self.turningSpeech = nil
+            self.status = answered(self.status, muted: !on, failed: failed)
             self.rebuild()
         }
     }
@@ -533,7 +481,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// Says `what` could not be done, and why woofer said so, the
-    /// dropdown closed first: Live Mode's switch leaves it open, and an
+    /// dropdown closed first: Speech's switch leaves it open, and an
     /// alert under it could not be clicked.
     private func report(_ what: String, _ why: String) {
         log("could not \(what): \(why)")
