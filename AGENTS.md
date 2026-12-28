@@ -41,7 +41,7 @@ woofer is a Rust workspace, GPLv3-licensed, macOS only for now, that builds one 
 - `macos/`: the bundle's Info.plist, entitlements and icon. `macos/menubar/` is the menu bar, a Swift package: `Sources/WooferMenuBarKit/` holds the logic, no AppKit, and is what `swift test` checks; `Sources/WooferMenuBar/` is the app, which alone links Sparkle; `Updater.swift` runs it, only from an Applications folder and with `SUPublicEDKey` set. The app runs the `woofer` beside it and reads only its JSON, plus `/words` for the dictation window and `/level` for the icon. Under the Command Line Tools `@State` and `@FocusState` don't build, so window state lives in `SettingsModel`.
 - `scripts/`: building, installing and releasing (`bundle.sh`, `install.sh`, `uninstall.sh`, `release.sh`), checks, model fetching and pinning.
 - `integrations/`: the Antigravity plugin (`agy/`) and the Herdr mod (`herdr/woofer/`, checked with `herdr-app check`), which `woofer herdr install` writes into Herdr.
-- `evals/cases/`: how well an agent follows the speak instructions.
+- `evals/cases/`: how well an agent follows the speak instructions. `failing-command` is quick work, so one call at the end; `multi-file-refactor` is slow, so an opener too.
 
 ## Evals
 

@@ -13,7 +13,7 @@
 # Results land in target/evals/<timestamp>/: report.html, the JSON result
 # (aggregate-result.json, as --json writes it, without silencing progress)
 # and speak.jsonl, every say call the daemon saw. Exits with the eval's
-# code: 0 when the case meets the threshold, 1 when it falls short.
+# code: 0 when every case meets the threshold, 1 when one falls short.
 #
 # WOOFER_EVAL_OUT sets the results directory.
 set -eu
@@ -76,7 +76,7 @@ until curl -sf "http://127.0.0.1:$port/health" 2>/dev/null |
   sleep 0.1
 done
 
-# `claude plugin eval` tests a plugin, so the case goes in a throwaway one
+# `claude plugin eval` tests a plugin, so the cases go in a throwaway one
 # whose only server is this daemon. Named woofer, with a server named
 # woofer, its tool is mcp__plugin_woofer_woofer__say, as the graders expect.
 # Users never install it: they add woofer with their agent's own `mcp add`.
@@ -86,7 +86,7 @@ printf '{"mcpServers": {"woofer": {"type": "http", "url": "http://127.0.0.1:%s/m
   "$port" >"$work/plugin/.mcp.json"
 cp -R "$root/evals/cases" "$work/plugin/evals"
 
-# The case is this repo's own, so its scaffold script may run. Bash is
+# The cases are this repo's own, so their scaffold scripts may run. Bash is
 # sandboxed to each run's workspace. The judge is opus, not the sonnet it
 # grades; the default, haiku, took written text in the raw transcript for
 # speech. --allow-tools takes a list, so it comes last.
