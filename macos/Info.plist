@@ -24,14 +24,14 @@
 	<true/>
 	<key>NSHighResolutionCapable</key>
 	<true/>
-	<!-- Sparkle, which updates the app. SUPublicEDKey is empty until the
-	     key is made, as AGENTS.md says under Releasing; without it the app
-	     looks for no updates and scripts/release.sh refuses. Updates are
-	     never installed unasked: Updater.swift says why. -->
+	<!-- Sparkle, which updates the app. SUPublicEDKey is the public half of
+	     the key releases are signed with; AGENTS.md says under Releasing
+	     where the private half is kept. Updates are never installed unasked:
+	     Updater.swift says why. -->
 	<key>SUFeedURL</key>
 	<string>https://github.com/lineofflight/woofer/releases/latest/download/appcast.xml</string>
 	<key>SUPublicEDKey</key>
-	<string></string>
+	<string>Cw9DWI+ZU/1J4MV5PZpawW9DmVI8W5/5+sWfDV0q5X8=</string>
 	<key>SUEnableAutomaticChecks</key>
 	<true/>
 	<key>SUAllowsAutomaticUpdates</key>

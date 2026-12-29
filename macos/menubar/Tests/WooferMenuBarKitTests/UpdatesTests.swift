@@ -63,9 +63,9 @@ import Testing
         // unasked, as `Updater` says.
         #expect(info["SUEnableAutomaticChecks"] as? Bool == true)
         #expect(info["SUAllowsAutomaticUpdates"] as? Bool == false)
-        // Empty until there is a key, and then one Sparkle takes.
+        // A key Sparkle takes: without one the app looks for no updates.
         let key = try #require(info["SUPublicEDKey"] as? String)
-        #expect(key.isEmpty || Data(base64Encoded: key)?.count == 32)
+        #expect(Data(base64Encoded: key)?.count == 32)
     }
 
     @Test func theAppcastOffersTheRelease() throws {
