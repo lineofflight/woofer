@@ -669,6 +669,7 @@ fn speaker(json: bool, target: SpeakerTarget) -> anyhow::Result<()> {
     if json {
         out!("{}", serde_json::to_string(&place)?);
     } else {
+        anyhow::ensure!(!place.label.is_empty(), "no agent has just spoken");
         out!("{}", place.label);
     }
     Ok(())

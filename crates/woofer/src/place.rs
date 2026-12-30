@@ -586,13 +586,13 @@ fn unnamed(label: &str) -> bool {
 
 /// Whether `host`, from an agent's label, may be the label of a host of
 /// Rex's: not an address, which Rex would connect to, nor an option. A
-/// request's header names it, so it is held to letters, digits, `-`, `_`.
+/// request's header names it, so it is held to ASCII letters, digits, `-`
+/// and `_`, a letter first, as an address may be one number.
 fn is_host(host: &str) -> bool {
-    !host.is_empty()
-        && !host.starts_with('-')
+    host.starts_with(|c: char| c.is_ascii_alphabetic())
         && host
             .chars()
-            .all(|c| c.is_alphanumeric() || c == '-' || c == '_')
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
 /// `program`, to be run at once: checked now to be its developer's, as it
@@ -1014,6 +1014,9 @@ mod tests {
             "a/b/block:a",
             "evil.com/block:a",
             "10.0.0.5/block:a",
+            "167772165/block:a",
+            "0x0a000005/block:a",
+            "évil/block:a",
             "user@evil/block:a",
             "a b/block:a",
             "-C/block:a",
@@ -1163,6 +1166,7 @@ mod tests {
             "rex",
             &format!("echo $$ > '{}'\nexec sleep 60", pid.display()),
         );
+        desk.script("Herdr", "exec sleep 60");
         let mut places = desk.places();
         places.local = Duration::from_secs(1);
         let started = Instant::now();
@@ -1170,7 +1174,10 @@ mod tests {
             places.resolve(&speaker(43, None)),
             place("woofer", PlaceKind::App)
         );
-        assert!(started.elapsed() < LONG, "{:?}", started.elapsed());
+        // Each app's second, and room for a busy machine.
+        let took = started.elapsed();
+        assert!(took < Duration::from_secs(10), "{took:?}");
+        assert!(desk.called("Herdr ls"));
         let hung = std::fs::read_to_string(pid).unwrap();
         let alive = Command::new("/bin/kill")
             .args(["-0", hung.trim()])

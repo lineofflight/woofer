@@ -822,6 +822,7 @@ fn speaker_and_focus_ask_the_daemon_for_the_agent_named() {
         let reply = match line.as_str() {
             "focus" => "error: no agent has just spoken",
             line if line.starts_with("focus") => "ok",
+            r#"speaker {"pid":9}"# => r#"{"label":"","kind":"none","focusable":false}"#,
             _ => r#"{"label":"woofer / main","kind":"rex","focusable":true}"#,
         };
         kept.lock().unwrap().push(line);
@@ -849,6 +850,9 @@ fn speaker_and_focus_ask_the_daemon_for_the_agent_named() {
     );
     let words = run(home.path(), &["speaker"]);
     assert_eq!(words, ("woofer / main\n".into(), String::new(), Some(0)));
+    let nowhere = run(home.path(), &["speaker", "--pid", "9"]);
+    let why = "woofer: no agent has just spoken\n";
+    assert_eq!(nowhere, (String::new(), why.into(), Some(1)));
     let shown = run(home.path(), &["focus", "--pid", "7", "--label", "t3"]);
     assert_eq!(shown, (String::new(), String::new(), Some(0)));
     let no_one = run(home.path(), &["focus"]);
@@ -865,6 +869,7 @@ fn speaker_and_focus_ask_the_daemon_for_the_agent_named() {
         [
             r#"speaker {"pid":7,"name":"claude","project":"/a/my app","folder":"/b","label":"rig/t3"}"#,
             "speaker",
+            r#"speaker {"pid":9}"#,
             r#"focus {"pid":7,"label":"t3"}"#,
             "focus",
         ]
