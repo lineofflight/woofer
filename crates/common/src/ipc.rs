@@ -40,8 +40,9 @@ const REQUEST_DEADLINE: Duration = if cfg!(test) {
 /// The longest one read of the request waits, so the deadline is noticed
 /// soon after it passes.
 const READ_SLICE: Duration = Duration::from_millis(250);
-/// The most a client is read for: a command is far less.
-const MAX_REQUEST: u64 = 512;
+/// The most a client is read for: the longest command names an agent and
+/// its 2 folders.
+pub const MAX_REQUEST: u64 = 8192;
 /// How long the server waits after failing to take a connection: one
 /// failure that persists, as with no file descriptors left, would spin.
 const ACCEPT_PAUSE: Duration = Duration::from_millis(100);
@@ -271,7 +272,7 @@ mod tests {
         let _ = stream.read_to_end(&mut reply);
         assert!(started.elapsed() < Duration::from_secs(2));
         assert!(String::from_utf8_lossy(&reply).starts_with("heard x"));
-        assert_eq!(*seen.lock().unwrap(), [512]);
+        assert_eq!(*seen.lock().unwrap(), [MAX_REQUEST as usize]);
     }
 
     #[test]

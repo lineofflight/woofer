@@ -193,13 +193,27 @@ impl Places {
         }
     }
 
+    /// With neither Rex nor Herdr, each process hosted by the `app` it is
+    /// said to be, and every app brought to the front.
+    #[cfg(test)]
+    pub(crate) fn fake(app: impl Fn(Pid) -> Option<String> + Send + Sync + 'static) -> Places {
+        Places {
+            open: "/usr/bin/true".into(),
+            rex_trusted: |_| false,
+            herdr_trusted: |_| false,
+            procs: Box::new(Procs::new),
+            app: Box::new(app),
+            ..Places::live()
+        }
+    }
+
     /// Checks the apps' signatures on a thread of its own, so the first
     /// agent to speak is not kept waiting for them.
     pub fn warm(self: &Arc<Self>) {
         let places = self.clone();
         std::thread::spawn(move || {
             places.rex();
-            places.herdr();
+            (places.herdr_trusted)(&places.herdr);
             places.hc();
         });
     }
@@ -218,10 +232,13 @@ impl Places {
     /// Brings `target`'s place to the front. Blocks, as `resolve` does,
     /// and while it is shown.
     pub fn focus(&self, target: &SpeakerTarget) -> anyhow::Result<()> {
-        let Found { label, spot } = self.find(target);
+        self.show(&self.find(target))
+    }
+
+    fn show(&self, Found { label, spot }: &Found) -> anyhow::Result<()> {
         let until = Instant::now() + self.focus;
         tracing::info!("showing an agent in {:?}", spot.kind());
-        let app = match &spot {
+        let app = match spot {
             Spot::Rex {
                 rex,
                 session,
@@ -232,8 +249,9 @@ impl Places {
             }
             Spot::Herdr { pane } => {
                 let pane = json!({ "pane": pane }).to_string();
-                let shown = start(command(&self.herdr).args(["do", "pane.focus", &pane]));
-                let shown = shown.and_then(|shown| shown.succeeded(until));
+                let shown = own(&self.herdr, self.herdr_trusted)
+                    .and_then(|mut herdr| start(herdr.args(["do", "pane.focus", &pane])))
+                    .and_then(|shown| shown.succeeded(until));
                 ensure!(shown.is_some(), "Herdr could not show the agent");
                 HERDR
             }
@@ -278,6 +296,7 @@ impl Places {
         }
         let rex = Rex {
             program: self.rex()?,
+            trusted: self.rex_trusted,
             host: host.map(Into::into),
         };
         let budget = if host.is_some() {
@@ -339,6 +358,7 @@ impl Places {
     ) -> Option<Found> {
         let rex = Rex {
             program: self.rex()?,
+            trusted: self.rex_trusted,
             host: None,
         };
         let until = Instant::now() + self.local;
@@ -365,7 +385,7 @@ impl Places {
         panes.retain(|pane| !pane.elsewhere());
         let terminals = panes
             .iter()
-            .map(|pane| start(command(hc).args(["get", &pane.address, "--json"])));
+            .map(|pane| start(own(hc, self.herdr_trusted)?.args(["get", &pane.address, "--json"])));
         let at = answers(terminals, until)
             .iter()
             .position(|told| runs(told) || runs(&told["foreground"]))?;
@@ -374,10 +394,8 @@ impl Places {
 
     /// The panes of Herdr's window that show a terminal.
     fn panes(&self, until: Instant) -> Vec<Pane> {
-        let Some(herdr) = self.herdr() else {
-            return Vec::new();
-        };
-        let ls = answer(start(command(herdr).arg("ls")), until);
+        let ls = own(&self.herdr, self.herdr_trusted);
+        let ls = answer(ls.and_then(|mut herdr| start(herdr.arg("ls"))), until);
         let mut panes = Vec::new();
         for space in list(&ls["spaces"]) {
             for tab in list(&space["tabs"]) {
@@ -399,10 +417,6 @@ impl Places {
         self.rex.iter().find(|rex| (self.rex_trusted)(rex)).cloned()
     }
 
-    fn herdr(&self) -> Option<&Path> {
-        (self.herdr_trusted)(&self.herdr).then_some(&self.herdr)
-    }
-
     fn hc(&self) -> Option<&Path> {
         let hc = self.hc.iter().find(|hc| (self.herdr_trusted)(hc));
         hc.map(PathBuf::as_path)
@@ -412,13 +426,14 @@ impl Places {
 /// Rex's command, for the server on this machine, or on `host`.
 struct Rex {
     program: PathBuf,
+    trusted: Trusted,
     host: Option<String>,
 }
 
 impl Rex {
     /// Starts it with `args`, for the server that runs: none is started.
     fn told(&self, args: &[&str]) -> Option<Running> {
-        let mut rex = command(&self.program);
+        let mut rex = own(&self.program, self.trusted)?;
         rex.arg("--autostart=false");
         if let Some(host) = &self.host {
             rex.args(["-S", host]);
@@ -570,11 +585,20 @@ fn unnamed(label: &str) -> bool {
 }
 
 /// Whether `host`, from an agent's label, may be the label of a host of
-/// Rex's: not an address, which Rex would connect to, nor an option.
+/// Rex's: not an address, which Rex would connect to, nor an option. A
+/// request's header names it, so it is held to letters, digits, `-`, `_`.
 fn is_host(host: &str) -> bool {
     !host.is_empty()
         && !host.starts_with('-')
-        && !host.contains(|c: char| c == '/' || c == ':' || c.is_control())
+        && host
+            .chars()
+            .all(|c| c.is_alphanumeric() || c == '-' || c == '_')
+}
+
+/// `program`, to be run at once: checked now to be its developer's, as it
+/// may have been swapped for another since it was found.
+fn own(program: &Path, trusted: Trusted) -> Option<Command> {
+    trusted(program).then(|| command(program))
 }
 
 fn start(command: &mut Command) -> Option<Running> {
@@ -988,6 +1012,10 @@ mod tests {
             "ssh://evil/block:a",
             "evil:22/block:a",
             "a/b/block:a",
+            "evil.com/block:a",
+            "10.0.0.5/block:a",
+            "user@evil/block:a",
+            "a b/block:a",
             "-C/block:a",
             "/block:a",
         ] {
@@ -1107,6 +1135,24 @@ mod tests {
             place("woofer", PlaceKind::None)
         );
         assert!(!desk.called("hc "));
+    }
+
+    /// A command swapped for another since it was found is not run: it is
+    /// checked each time, not only as an agent is looked for.
+    #[test]
+    fn a_command_swapped_meanwhile_is_not_executed() {
+        let desk = Desk::new();
+        let mut places = desk.places();
+        places.rex_trusted = |path| path.exists() && !path.with_extension("swapped").exists();
+        places.herdr_trusted = places.rex_trusted;
+        for (pid, label, name) in [(50, Some("block:a"), "rex"), (50, Some("t3"), "Herdr")] {
+            let found = places.find(&speaker(pid, label));
+            assert_ne!(found.spot.kind(), PlaceKind::None, "{name}");
+            let before = desk.calls().len();
+            std::fs::write(desk.path(&format!("{name}.swapped")), "").unwrap();
+            assert!(places.show(&found).is_err(), "{name}");
+            assert_eq!(desk.calls().len(), before, "{:?}", desk.calls());
+        }
     }
 
     #[test]

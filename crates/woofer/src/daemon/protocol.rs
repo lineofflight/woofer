@@ -1,8 +1,8 @@
 //! What is asked and answered over the daemon's socket: one line a
 //! request, one line a reply (`ok`, `stopped`, `not running`, `stopping`
-//! or `error: …`), but for `status` and `now`, whose reply is one line of
-//! JSON, `now after <n>`, whose reply waits until what woofer is doing has
-//! changed since change `n`, or `WAIT` has passed, and
+//! or `error: …`), but for `status`, `now` and `speaker`, whose reply is
+//! one line of JSON, `now after <n>`, whose reply waits until what woofer
+//! is doing has changed since change `n`, or `WAIT` has passed, and
 //! `hear`, whose `ok` is followed by the words as they are heard, then
 //! the close. Its client may write `stop`, which ends the dictation as a
 //! tap would; going away does the same. `record`'s `ok` is followed by
@@ -10,6 +10,7 @@
 //! f32 samples as they come, or less if the microphone stops, then the
 //! close.
 
+use crate::place::SpeakerTarget;
 use clap::ValueEnum;
 use listen::grants::Grants;
 use listen::keys::KeyEvent;
@@ -91,6 +92,16 @@ pub enum Request {
     Now(Option<u64>),
     /// Live mode on, off, or, with `None`, flipped.
     Live(Option<bool>),
+    /// Where an agent is: the one given, else the one heard now or last.
+    Speaker(Option<SpeakerTarget>),
+    /// Show that agent.
+    Focus(Option<SpeakerTarget>),
+}
+
+/// `word`, then `target` as JSON, if there is one.
+fn aimed(word: &str, target: &Option<SpeakerTarget>) -> String {
+    let target = target.as_ref().and_then(|t| serde_json::to_string(t).ok());
+    target.map_or(word.into(), |target| format!("{word} {target}"))
 }
 
 impl Request {
@@ -111,6 +122,8 @@ impl Request {
             Request::Live(None) => "live".into(),
             Request::Live(Some(true)) => "live on".into(),
             Request::Live(Some(false)) => "live off".into(),
+            Request::Speaker(target) => aimed("speaker", target),
+            Request::Focus(target) => aimed("focus", target),
         }
     }
 
@@ -118,6 +131,14 @@ impl Request {
     pub fn parse(line: &str) -> Option<Request> {
         if let Some(n) = line.strip_prefix("now after ") {
             return n.parse().ok().map(|n| Request::Now(Some(n)));
+        }
+        if let Some(target) = line.strip_prefix("speaker ") {
+            let target = serde_json::from_str(target).ok()?;
+            return Some(Request::Speaker(Some(target)));
+        }
+        if let Some(target) = line.strip_prefix("focus ") {
+            let target = serde_json::from_str(target).ok()?;
+            return Some(Request::Focus(Some(target)));
         }
         let verbs = Verb::value_variants().iter().copied();
         [
@@ -133,6 +154,8 @@ impl Request {
             Request::Live(None),
             Request::Live(Some(true)),
             Request::Live(Some(false)),
+            Request::Speaker(None),
+            Request::Focus(None),
         ]
         .into_iter()
         .chain(verbs.map(Request::Key))
@@ -302,11 +325,12 @@ pub fn ask(socket: &Path, request: &Request) -> anyhow::Result<String> {
 /// How long the daemon may take over `request`: an off waits for listen
 /// to stop, up to 5 s, and either may wait behind say stopping, up to
 /// 12 s; a `now after` up to `WAIT`, and the daemon's tick to notice; the
-/// rest are at once.
+/// apps asked for an agent have 4.5 s between them; the rest are at once.
 fn reply_within(request: &Request) -> Duration {
     match request {
         Request::Off | Request::Stop => Duration::from_secs(20),
         Request::Now(Some(_)) => WAIT + Duration::from_secs(10),
+        Request::Speaker(_) | Request::Focus(_) => Duration::from_secs(5),
         _ => common::ipc::TIMEOUT,
     }
 }
@@ -314,6 +338,15 @@ fn reply_within(request: &Request) -> Duration {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn claude() -> SpeakerTarget {
+        SpeakerTarget {
+            pid: Some(7),
+            name: Some("claude".into()),
+            project: Some("/a\nb".into()),
+            ..SpeakerTarget::default()
+        }
+    }
 
     #[test]
     fn each_request_has_one_line_and_parses_back() {
@@ -335,6 +368,13 @@ mod tests {
             Request::Live(None),
             Request::Live(Some(true)),
             Request::Live(Some(false)),
+            Request::Speaker(None),
+            Request::Speaker(Some(claude())),
+            Request::Focus(None),
+            Request::Focus(Some(SpeakerTarget {
+                label: Some("rig/t3".into()),
+                ..SpeakerTarget::default()
+            })),
         ];
         let lines: Vec<String> = all.iter().map(Request::line).collect();
         assert_eq!(
@@ -356,7 +396,11 @@ mod tests {
                 "now after 43",
                 "live",
                 "live on",
-                "live off"
+                "live off",
+                "speaker",
+                r#"speaker {"pid":7,"name":"claude","project":"/a\nb"}"#,
+                "focus",
+                r#"focus {"label":"rig/t3"}"#
             ]
         );
         for request in all {
@@ -376,6 +420,9 @@ mod tests {
             "now after -1",
             "now 43",
             "live now",
+            "speaker claude",
+            "speaker ",
+            r#"focus {"pid":"x"}"#,
         ] {
             assert_eq!(Request::parse(line), None, "{line:?}");
         }
@@ -411,6 +458,28 @@ mod tests {
         assert_eq!(reply_within(&Request::Stop), Duration::from_secs(20));
         assert_eq!(reply_within(&Request::Status), Duration::from_secs(2));
         assert_eq!(reply_within(&Request::On), common::ipc::TIMEOUT);
+    }
+
+    /// Rex and Herdr are asked meanwhile, each for up to its budget.
+    #[test]
+    fn a_place_is_waited_for_longer_than_the_rest() {
+        for request in [Request::Speaker(None), Request::Focus(Some(claude()))] {
+            assert_eq!(reply_within(&request), Duration::from_secs(5));
+        }
+    }
+
+    /// An agent's 2 paths may each be as long as macOS lets one be.
+    #[test]
+    fn a_speaker_with_long_paths_is_read_whole() {
+        let path = Some(format!("/{}", "x".repeat(1023)));
+        let target = SpeakerTarget {
+            project: path.clone(),
+            folder: path,
+            label: Some("x".repeat(64)),
+            ..claude()
+        };
+        let line = Request::Speaker(Some(target)).line();
+        assert!((line.len() as u64) < common::ipc::MAX_REQUEST);
     }
 
     /// A `now after` waits for the change, which may be a while.

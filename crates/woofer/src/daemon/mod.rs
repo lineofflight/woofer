@@ -27,12 +27,17 @@
 //! starting or stopping, and the daemon reads them again, numbers a
 //! change and answers each client waiting for one; a client that goes
 //! away meanwhile is let go at once.
+//!
+//! `woofer speaker` and `woofer focus` ask where the agent heard is, now or
+//! a moment ago, and to show it (`place`): Rex and Herdr are asked on a
+//! thread of the request's own, as they may take a while.
 
 pub mod parts;
 pub mod protocol;
 
 use crate::hear::{self, SocketOutput};
 use crate::part::Part;
+use crate::place::{Place, PlaceKind, Places, SpeakerTarget};
 use crate::status::pronoun;
 use common::Changed;
 use common::Feeds;
@@ -43,8 +48,8 @@ use listen::keys::KeyEvent;
 use listen::part::Listen;
 use parts::Parts;
 use protocol::{
-    DaemonStatus, Grant, Now, PartState, PartStatus, RECORD_RATE, RECORD_SECONDS, Request, Verb,
-    WAIT, error, refused,
+    DaemonStatus, Grant, Now, PartState, PartStatus, RECORD_RATE, RECORD_SECONDS, Request, Speaker,
+    Verb, WAIT, error, refused,
 };
 use say::part::{Say, State};
 use say::speech::{Deferred, Speech};
@@ -75,6 +80,10 @@ const QUIET: Duration = Duration::from_secs(RECORD_SECONDS as u64 + 10);
 /// The longest agents wait for a dictation, should its end never come:
 /// the longest one runs, and a minute to hear and type the rest.
 const DICTATION: Duration = listen::session::LONGEST.saturating_add(Duration::from_secs(60));
+
+/// How long after an agent was last heard it is still the one `speaker`
+/// and `focus` look for.
+const RECENT: Duration = Duration::from_secs(10);
 
 /// Held while listen's model is fetched: a load started while another
 /// still fetches would write the same files at once.
@@ -437,6 +446,10 @@ struct Daemon {
     /// speech's, which say notes and sends on `/level`, and a dictation's
     /// words, which listen notes and say sends on `/words`.
     feeds: Feeds,
+    /// The agent heard last, and when it no longer was.
+    last_speaker: Option<(Speaker, Instant)>,
+    /// Finds and shows agents.
+    places: Arc<Places>,
 }
 
 impl Daemon {
@@ -479,6 +492,8 @@ impl Daemon {
             waiters: 0,
             stirred: Arc::new(Notify::new()),
             feeds: Feeds::default(),
+            last_speaker: None,
+            places: Arc::new(Places::live()),
         };
         daemon.read_config();
         daemon
@@ -525,6 +540,7 @@ impl Daemon {
     /// say, but in a run of listen alone; then listen, when it is forced
     /// or saved on.
     async fn start(&mut self) {
+        self.places.warm();
         if self.forced != Some(Part::Dictation) {
             self.say_on().await;
         }
@@ -551,6 +567,8 @@ impl Daemon {
             }
         }
         let reply = match request {
+            Some(Request::Speaker(target)) => return self.look(target, false, connection),
+            Some(Request::Focus(target)) => return self.look(target, true, connection),
             Some(request) => self.reply(request, connection.as_ref()).await,
             None => refused(line),
         };
@@ -587,6 +605,7 @@ impl Daemon {
             Request::Grant(which) => grant(self.granter.as_ref(), which),
             Request::Record => self.record(connection),
             Request::Now(_) => self.now_line(),
+            Request::Speaker(_) | Request::Focus(_) => unreachable!("`answer` hands them on"),
             Request::Live(on) => self.live(on),
         }
     }
@@ -658,6 +677,11 @@ impl Daemon {
         if doing == self.now {
             return;
         }
+        if doing.speaker.is_none()
+            && let Some(speaker) = self.now.speaker.take()
+        {
+            self.last_speaker = Some((speaker, Instant::now()));
+        }
         self.now = Now {
             n: self.now.n + 1,
             ..doing
@@ -666,6 +690,51 @@ impl Daemon {
         for waiting in std::mem::take(&mut self.waiting) {
             waiting.answer(&line);
         }
+    }
+
+    /// The agent heard as last read, else the last one, for `RECENT`.
+    fn recent(&self, at: Instant) -> Option<Speaker> {
+        let last = self.last_speaker.as_ref();
+        self.now.speaker.clone().or_else(|| {
+            last.filter(|(_, since)| at.duration_since(*since) < RECENT)
+                .map(|(speaker, _)| speaker.clone())
+        })
+    }
+
+    /// Tells the client on `connection` where `target`, else the agent
+    /// heard now or last, is, or with `focus` shows it, on a thread of its
+    /// own: other apps are asked.
+    fn look(
+        &mut self,
+        target: Option<SpeakerTarget>,
+        focus: bool,
+        mut connection: Box<dyn Connection>,
+    ) {
+        self.refresh();
+        let target = target.or_else(|| self.recent(Instant::now()).map(Into::into));
+        let places = self.places.clone();
+        std::thread::spawn(move || {
+            let reply = match (target, focus) {
+                (Some(target), true) => match places.focus(&target) {
+                    Ok(()) => "ok".into(),
+                    Err(e) => error(&format!("{e:#}")),
+                },
+                (None, true) => error("no agent has just spoken"),
+                (target, false) => {
+                    let place = target.map(|target| places.resolve(&target));
+                    let place = place.unwrap_or(Place {
+                        label: String::new(),
+                        kind: PlaceKind::None,
+                        focusable: false,
+                    });
+                    serde_json::to_string(&place)
+                        .unwrap_or_else(|e| error(&format!("speaker: {e}")))
+                }
+            };
+            if let Err(e) = writeln!(connection, "{reply}") {
+                tracing::debug!("socket client: {e}");
+            }
+        });
     }
 
     /// The client on `connection` waits for a change, watched from a
@@ -1348,6 +1417,8 @@ mod tests {
             waiters: 0,
             stirred: Arc::new(Notify::new()),
             feeds: Feeds::default(),
+            last_speaker: None,
+            places: Arc::new(Places::fake(|_| None)),
         }
     }
 
@@ -2685,5 +2756,95 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         assert_eq!(output.plays(), 1, "never played once it ended");
+    }
+
+    fn ask(d: &mut Daemon, line: &str) -> Kept {
+        let client = Kept::default();
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(d.answer(line, Box::new(client.clone())));
+        client
+    }
+
+    /// The reply to `line`, once the daemon has let go of the client.
+    fn told(d: &mut Daemon, line: &str) -> String {
+        let client = ask(d, line);
+        assert!(let_go(&client), "{line}");
+        sent(&client)
+    }
+
+    /// The agent heard now is the one looked for, and for 10 s after it
+    /// was last heard: a short reply is over before it can be clicked.
+    #[test]
+    fn recent_speaker_is_remembered_for_ten_seconds_after_speech_ends() {
+        let mut d = daemon(ListenPart::Off, Grants::BOTH, true);
+        let recent = |d: &Daemon, secs| {
+            d.recent(Instant::now() + Duration::from_secs(secs))
+                .map(|speaker| speaker.pid)
+        };
+        assert_eq!(recent(&d, 0), None);
+        claude_speaks(&mut d);
+        d.refresh();
+        assert_eq!(recent(&d, 60), Some(7), "still heard");
+        let speech = d.hush.lock().unwrap().clone().unwrap();
+        speech.hush();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while speech.speaker().is_some() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        d.refresh();
+        assert_eq!(d.now.speaker, None);
+        assert_eq!(recent(&d, 0), Some(7));
+        assert_eq!(recent(&d, 9), Some(7));
+        assert_eq!(recent(&d, 10), None);
+    }
+
+    /// Finding an agent asks other apps, which may hang: everyone else is
+    /// answered meanwhile.
+    #[test]
+    fn slow_speaker_request_does_not_block_now_request() {
+        let mut d = daemon(ListenPart::Off, Grants::BOTH, true);
+        let (go, wait) = std::sync::mpsc::channel::<()>();
+        let wait = Mutex::new(wait);
+        d.places = Arc::new(Places::fake(move |_| {
+            let _ = wait.lock().unwrap().recv_timeout(Duration::from_secs(10));
+            Some("com.mitchellh.ghostty".into())
+        }));
+        let started = Instant::now();
+        let slow = ask(&mut d, r#"speaker {"pid":7,"name":"claude"}"#);
+        assert!(told(&mut d, "now").starts_with(r#"{"n":0,"#));
+        assert!(started.elapsed() < Duration::from_secs(5), "waited for it");
+        assert_eq!(sent(&slow), "", "still looking");
+        go.send(()).unwrap();
+        assert!(let_go(&slow));
+        assert_eq!(
+            sent(&slow),
+            "{\"label\":\"Claude\",\"kind\":\"app\",\"focusable\":true}\n"
+        );
+    }
+
+    #[test]
+    fn a_speaker_is_the_one_named_else_the_last_heard() {
+        let mut d = daemon(ListenPart::Off, Grants::BOTH, true);
+        assert_eq!(
+            told(&mut d, "speaker"),
+            "{\"label\":\"\",\"kind\":\"none\",\"focusable\":false}\n"
+        );
+        assert_eq!(told(&mut d, "focus"), "error: no agent has just spoken\n");
+        claude_speaks(&mut d);
+        assert!(told(&mut d, "speaker").contains(r#""label":"woofer""#));
+        let named = told(&mut d, r#"speaker {"pid":8,"folder":"/code/api"}"#);
+        assert!(named.contains(r#""label":"api""#), "{named}");
+    }
+
+    #[test]
+    fn focus_says_whether_the_agent_was_shown() {
+        let mut d = daemon(ListenPart::Off, Grants::BOTH, true);
+        claude_speaks(&mut d);
+        assert_eq!(
+            told(&mut d, "focus"),
+            "error: no window to show for woofer\n"
+        );
+        d.places = Arc::new(Places::fake(|pid| (pid == 7).then(|| "com.example".into())));
+        assert_eq!(told(&mut d, "focus"), "ok\n");
     }
 }

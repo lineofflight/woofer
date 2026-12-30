@@ -3,6 +3,7 @@ use rmcp::ServiceExt;
 use rmcp::model::{ClientCapabilities, Implementation, InitializeRequestParams};
 use rmcp::transport::StreamableHttpClientTransport;
 use say::mcp::Probe;
+use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::Arc;
@@ -799,6 +800,81 @@ fn grant_asks_nothing_without_a_daemon() {
 fn now_says_woofer_is_not_running() {
     let home = tempfile::tempdir().unwrap();
     for args in [&["now"][..], &["now", "--json", "--after", "3"]] {
+        let (stdout, stderr, code) = run(home.path(), args);
+        assert_eq!(stdout, "", "{args:?}");
+        assert!(
+            stderr.starts_with("woofer: woofer is not running; `woofer start` starts it"),
+            "{args:?}: {stderr}"
+        );
+        assert_eq!(code, Some(1), "{args:?}");
+    }
+}
+
+/// `woofer speaker` and `woofer focus` ask the daemon, naming the agent
+/// as they were told, print its answer, and fail as it does.
+#[test]
+fn speaker_and_focus_ask_the_daemon_for_the_agent_named() {
+    let home = tempfile::tempdir().unwrap();
+    let socket = paths(home.path()).socket;
+    let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let kept = asked.clone();
+    common::ipc::serve(&socket, move |line, mut client| {
+        let reply = match line.as_str() {
+            "focus" => "error: no agent has just spoken",
+            line if line.starts_with("focus") => "ok",
+            _ => r#"{"label":"woofer / main","kind":"rex","focusable":true}"#,
+        };
+        kept.lock().unwrap().push(line);
+        let _ = writeln!(client, "{reply}");
+    })
+    .unwrap();
+    let all = [
+        "speaker",
+        "--json",
+        "--pid",
+        "7",
+        "--label",
+        "rig/t3",
+        "--name",
+        "claude",
+        "--project",
+        "/a/my app",
+        "--folder",
+        "/b",
+    ];
+    let place = "{\"label\":\"woofer / main\",\"kind\":\"rex\",\"focusable\":true}\n";
+    assert_eq!(
+        run(home.path(), &all),
+        (place.into(), String::new(), Some(0))
+    );
+    let words = run(home.path(), &["speaker"]);
+    assert_eq!(words, ("woofer / main\n".into(), String::new(), Some(0)));
+    let shown = run(home.path(), &["focus", "--pid", "7", "--label", "t3"]);
+    assert_eq!(shown, (String::new(), String::new(), Some(0)));
+    let no_one = run(home.path(), &["focus"]);
+    assert_eq!(
+        no_one,
+        (
+            String::new(),
+            "woofer: no agent has just spoken\n".into(),
+            Some(1)
+        )
+    );
+    assert_eq!(
+        *asked.lock().unwrap(),
+        [
+            r#"speaker {"pid":7,"name":"claude","project":"/a/my app","folder":"/b","label":"rig/t3"}"#,
+            "speaker",
+            r#"focus {"pid":7,"label":"t3"}"#,
+            "focus",
+        ]
+    );
+}
+
+#[test]
+fn speaker_and_focus_say_woofer_is_not_running() {
+    let home = tempfile::tempdir().unwrap();
+    for args in [&["speaker", "--json"][..], &["focus"]] {
         let (stdout, stderr, code) = run(home.path(), args);
         assert_eq!(stdout, "", "{args:?}");
         assert!(
