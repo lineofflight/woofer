@@ -67,7 +67,8 @@ struct GeneralTab: View {
     }
 }
 
-/// The voice, with a button to hear it, and the volume.
+/// The voice, with a button to hear it, the volume, and whether the card
+/// shows while an agent speaks.
 /// The character agents speak in is left to `woofer config set
 /// speech.character`.
 struct AgentsTab: View {
@@ -106,6 +107,9 @@ struct AgentsTab: View {
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
                     }
+                }
+                Row("Window:") {
+                    Toggle("Show on screen while an agent speaks", isOn: $model.showSpeakerCard)
                 }
                 Errors(error: model.error)
             } else {

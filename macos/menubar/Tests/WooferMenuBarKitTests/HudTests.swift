@@ -8,7 +8,11 @@ import Testing
     @Test func nowIsDecodedWithOrWithoutASpeaker() throws {
         #expect(try Now.decode(#"{"n": 3, "dictating": true, "speaking": false, "speaker": null}"#) == Now(n: 3, dictating: true, speaking: false))
         let speaking = #"{"n": 9, "dictating": false, "speaking": true, "speaker": {"pid": 42, "name": "claude", "project": "/Users/me/woofer", "label": "t3"}}"#
-        #expect(try Now.decode(speaking) == Now(n: 9, dictating: false, speaking: true))
+        let claude = Speaker(pid: 42, name: "claude", project: "/Users/me/woofer", label: "t3")
+        #expect(try Now.decode(speaking) == Now(n: 9, dictating: false, speaking: true, speaker: claude))
+        #expect(try Now.decode(#"{"n": 9, "dictating": false, "speaking": true, "speaker": {"pid": 42, "name": "claude", "project": null, "folder": "/Users/me/notes"}}"#).speaker?.folder == "/Users/me/notes")
+        #expect(try Now.decode(#"{"n": 9, "dictating": false, "speaking": true}"#).speaker == nil)
+        #expect(try Now.decode(#"{"n": 9, "dictating": true, "speaking": true, "speaker": {"pid": "?"}}"#) == Now(n: 9, dictating: true, speaking: true), "a speaker it cannot read costs no more than the card")
         #expect(throws: (any Error).self) { try Now.decode("woofer: woofer is not running") }
     }
 

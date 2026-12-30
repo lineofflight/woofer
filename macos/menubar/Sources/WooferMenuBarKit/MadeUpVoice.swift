@@ -1,10 +1,10 @@
 import Foundation
 
-/// The voice `--icon-demo` makes up, as `/level` would send it for an
-/// agent: about 3 s of connected syllables of uneven length and loudness,
-/// each rising to a crest, held a moment as a vowel is, then gliding to
-/// where the next begins, only now and then dipping, as at a stop; a short
-/// silence; again.
+/// The voice `--icon-demo` and `--speaker-preview` make up, as `/level`
+/// would send it for an agent: about 3 s of connected syllables of uneven
+/// length and loudness, each rising to a crest, held a moment as a vowel
+/// is, then gliding to where the next begins, only now and then dipping,
+/// as at a stop; a short silence; again.
 public enum MadeUpVoice {
     /// A syllable: how long it is, how loud its crest and the trough it
     /// glides to, in decibels, and whether it ends in a dip.
