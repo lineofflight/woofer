@@ -99,7 +99,7 @@ private final class SpeakerView: NSView {
 
     init() {
         super.init(frame: CGRect(x: 0, y: 0, width: speakerCardWidth(for: ""), height: speakerCardHeight))
-        label.font = .systemFont(ofSize: 11.5, weight: .medium)
+        label.font = .systemFont(ofSize: 11.5, weight: .regular)
         label.textColor = .white
         label.alignment = .center
         label.lineBreakMode = .byTruncatingTail
