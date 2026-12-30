@@ -1,11 +1,32 @@
 import Foundation
 
+/// The agent speaking, as `woofer now --json` names it: its process, its
+/// name, the directory of its project entry, its working folder, and the
+/// label it gives itself, where it has them.
+public struct Speaker: Equatable, Decodable {
+    public let pid: Int32
+    public let name: String
+    public let project: String?
+    public let folder: String?
+    public let label: String?
+
+    public init(pid: Int32, name: String, project: String? = nil, folder: String? = nil, label: String? = nil) {
+        self.pid = pid
+        self.name = name
+        self.project = project
+        self.folder = folder
+        self.label = label
+    }
+}
+
 /// What woofer is doing, as `woofer now --json` says: `n` counts the
 /// changes since the daemon started, so the next ask waits for one.
 public struct Now: Equatable, Decodable {
     public let n: UInt64
     public let dictating: Bool
     public let speaking: Bool
+    /// Who speaks; nil while nobody does, or nobody woofer can name.
+    public let speaker: Speaker?
     /// Whether agents are muted; nil from a woofer that does not say.
     public let muted: Bool?
     /// Whether dictation is in live mode: false from a daemon older than
@@ -15,10 +36,11 @@ public struct Now: Equatable, Decodable {
     /// while there is none, and from a daemon that does not say.
     public let notice: Notice?
 
-    public init(n: UInt64, dictating: Bool, speaking: Bool, muted: Bool? = nil, live: Bool = false, notice: Notice? = nil) {
+    public init(n: UInt64, dictating: Bool, speaking: Bool, speaker: Speaker? = nil, muted: Bool? = nil, live: Bool = false, notice: Notice? = nil) {
         self.n = n
         self.dictating = dictating
         self.speaking = speaking
+        self.speaker = speaker
         self.muted = muted
         self.live = live
         self.notice = notice
@@ -29,13 +51,15 @@ public struct Now: Equatable, Decodable {
         n = try values.decode(UInt64.self, forKey: .n)
         dictating = try values.decode(Bool.self, forKey: .dictating)
         speaking = try values.decode(Bool.self, forKey: .speaking)
+        // One it cannot read costs the card alone, not the rest.
+        speaker = (try? values.decodeIfPresent(Speaker.self, forKey: .speaker)) ?? nil
         muted = try values.decodeIfPresent(Bool.self, forKey: .muted)
         live = try values.decodeIfPresent(Bool.self, forKey: .live) ?? false
         notice = try values.decodeIfPresent(Notice.self, forKey: .notice)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case n, dictating, speaking, muted, live, notice
+        case n, dictating, speaking, speaker, muted, live, notice
     }
 
     public static func decode(_ json: String) throws -> Now {

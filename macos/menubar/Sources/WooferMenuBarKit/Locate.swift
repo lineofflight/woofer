@@ -43,7 +43,7 @@ public func registersAtLogin(installed: Bool, offered: Bool, registered: Bool) -
 }
 
 /// The flags that only do or show one thing, rather than open the app.
-let soleFlags = ["--icon", "--icon-demo", "--hud-preview", "--hud-notice", "--unregister", extractVocabularyFlag]
+let soleFlags = ["--icon", "--icon-demo", "--hud-preview", "--hud-notice", "--speaker-preview", "--unregister", extractVocabularyFlag]
 
 /// What the app does about woofer as it starts: installed, opened with
 /// none of `soleFlags`, it runs `woofer start` when the first status
