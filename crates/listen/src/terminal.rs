@@ -158,7 +158,7 @@ fn line(text: &str) -> String {
 }
 
 /// `program`, to be run as if from no terminal.
-fn command(program: &Path) -> Command {
+pub fn command(program: &Path) -> Command {
     let mut command = Command::new(program);
     for name in INHERITED {
         command.env_remove(name);

@@ -14,7 +14,7 @@
 pub mod os;
 
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
@@ -136,6 +136,28 @@ pub fn resolve(procs: &Procs, app: impl Fn(Pid) -> Option<String>, agent: Pid) -
 /// (`ssh -R`), and the server's side of a port forwarded to say from
 /// there (`ssh -L`), as older and newer OpenSSH name it.
 const CARRIERS: [&str; 3] = ["ssh", "sshd", "sshd-session"];
+
+/// Whether `pid`'s process only carries other machines' connections, as
+/// `CARRIERS` names them; not where no process is `pid`.
+pub fn is_carrier(procs: &Procs, pid: Pid) -> bool {
+    procs
+        .get(&pid)
+        .is_some_and(|p| CARRIERS.contains(&p.name.as_str()))
+}
+
+/// `pid` and every process above it, below launchd; none where no process
+/// is `pid`.
+pub fn ancestors(procs: &Procs, pid: Pid) -> HashSet<Pid> {
+    let mut found = HashSet::new();
+    let mut next = pid;
+    while let Some(proc) = procs.get(&next).filter(|_| next > 1) {
+        if found.len() == MAX_DEPTH || !found.insert(next) {
+            break;
+        }
+        next = proc.ppid;
+    }
+    found
+}
 
 /// How long an agent on another machine stays listed after a request
 /// last carried its label.
@@ -356,7 +378,7 @@ impl AgentHosts {
     /// on OS calls.
     pub fn carrier(&self, pid: Pid) -> Option<bool> {
         let procs = self.inner.system.processes();
-        procs.get(&pid).map(|p| CARRIERS.contains(&p.name.as_str()))
+        procs.contains_key(&pid).then(|| is_carrier(&procs, pid))
     }
 
     pub fn knows(&self, id: impl Into<Id>) -> bool {
@@ -383,7 +405,7 @@ impl AgentHosts {
             .filter(|n| !n.trim().is_empty())
             .or_else(|| self.inner.system.command_name(pid))
             .unwrap_or_else(|| proc.name.clone());
-        let elsewhere = label.is_some() && CARRIERS.contains(&proc.name.as_str());
+        let elsewhere = label.is_some() && is_carrier(&procs, pid);
         let agent = self.resolved(
             &procs,
             Agent {
@@ -673,6 +695,32 @@ mod tests {
         let procs = Procs::from([(52, proc(1, "claude")), (13, proc(12, "claude"))]);
         assert_eq!(resolve(&procs, apps, 52), Hosting::default());
         assert_eq!(resolve(&procs, apps, 99), Hosting::default(), "unknown pid");
+    }
+
+    #[test]
+    fn carrier_identifies_ssh_processes_only() {
+        let procs = Procs::from([
+            (70, proc(1, "ssh")),
+            (71, proc(1, "sshd")),
+            (72, proc(71, "sshd-session")),
+            (12, proc(11, "zsh")),
+            (13, proc(12, "claude")),
+        ]);
+        for pid in [70, 71, 72] {
+            assert!(is_carrier(&procs, pid), "{pid}");
+        }
+        for pid in [12, 13, 4_242] {
+            assert!(!is_carrier(&procs, pid), "{pid}");
+        }
+    }
+
+    #[test]
+    fn ancestors_walks_up_to_init_without_looping() {
+        assert_eq!(ancestors(&table(), 13), HashSet::from([13, 12, 11, 10]));
+        assert_eq!(ancestors(&table(), 10), HashSet::from([10]), "not launchd");
+        assert_eq!(ancestors(&table(), 4_242), HashSet::new(), "unknown pid");
+        let looped = Procs::from([(80, proc(81, "a")), (81, proc(80, "b"))]);
+        assert_eq!(ancestors(&looped, 80), HashSet::from([80, 81]));
     }
 
     /// A process table the tests can change under a live registry.

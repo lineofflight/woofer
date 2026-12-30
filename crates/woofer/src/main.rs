@@ -1,4 +1,5 @@
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
+use say::agents::Pid;
 use say::config::Config;
 use say::language::Language;
 use say::mcp::{self, Probe};
@@ -13,6 +14,7 @@ use woofer::daemon::protocol::{self, DaemonStatus, Grant, Request, Verb};
 use woofer::daemon::{self, Forced};
 use woofer::logging::{self, noted};
 use woofer::part::{self, Part};
+use woofer::place::{Place, SpeakerTarget};
 use woofer::{hear, out, service, status};
 
 #[derive(Parser)]
@@ -67,6 +69,39 @@ enum Command {
         /// them, or for 5 minutes at most.
         #[arg(long, value_name = "N")]
         after: Option<u64>,
+    },
+    /// Show where the agent speaking is, or the last to within 10 s: its
+    /// session and tab in Rex, its space and tab in Herdr, else its project.
+    Speaker {
+        /// Print it as one line of JSON, with whose window it is in and
+        /// whether `woofer focus` can show it.
+        #[arg(long)]
+        json: bool,
+        /// Another agent, by its process, as `woofer now --json` has it.
+        #[arg(long)]
+        pid: Option<Pid>,
+        /// The label the agent gives itself.
+        #[arg(long)]
+        label: Option<String>,
+        /// The agent's name.
+        #[arg(long)]
+        name: Option<String>,
+        /// The folder of the agent's project.
+        #[arg(long, value_name = "PATH")]
+        project: Option<String>,
+        /// The folder the agent works in.
+        #[arg(long, value_name = "PATH")]
+        folder: Option<String>,
+    },
+    /// Show the agent speaking, or the last to within 10 s: bring its
+    /// terminal in Rex or Herdr, or its app, to the front.
+    Focus {
+        /// Another agent, by its process, as `woofer now --json` has it.
+        #[arg(long)]
+        pid: Option<Pid>,
+        /// The label the agent gives itself.
+        #[arg(long)]
+        label: Option<String>,
     },
     /// Change settings on a screen, or one at a time with get and set.
     Config {
@@ -132,11 +167,6 @@ enum Command {
         #[arg(long, default_value_t = 80, value_name = "MS", requires = "wav")]
         chunk_ms: u32,
     },
-    /// Install or remove the Herdr mod, which shows which agent speaks.
-    Herdr {
-        #[command(subcommand)]
-        action: HerdrAction,
-    },
     /// Press, release, toggle or cancel dictation's key, as the key
     /// itself would: for scripts and the tests.
     #[command(hide = true)]
@@ -200,15 +230,6 @@ enum HistoryAction {
     },
     /// Forget them all.
     Clear,
-}
-
-/// What `woofer herdr` does with the mod built into woofer.
-#[derive(Subcommand)]
-enum HerdrAction {
-    /// Install the mod in Herdr, or update it to this woofer's.
-    Install,
-    /// Remove the mod from Herdr.
-    Uninstall,
 }
 
 /// What `woofer config` does without its screen, for scripts and the menu
@@ -634,6 +655,35 @@ fn now(json: bool, after: Option<u64>) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// `target`, unless it says nothing: the daemon then looks for the agent
+/// it heard last.
+fn named(target: SpeakerTarget) -> Option<SpeakerTarget> {
+    (target != SpeakerTarget::default()).then_some(target)
+}
+
+/// Where `target` is, in words, or with `json` as one line of JSON.
+fn speaker(json: bool, target: SpeakerTarget) -> anyhow::Result<()> {
+    let request = Request::Speaker(named(target));
+    let reply = protocol::ask(&common::paths::socket(), &request)?;
+    let place: Place = serde_json::from_str(&protocol::outcome(&reply)?)?;
+    if json {
+        out!("{}", serde_json::to_string(&place)?);
+    } else {
+        anyhow::ensure!(!place.label.is_empty(), "no agent has just spoken");
+        out!("{}", place.label);
+    }
+    Ok(())
+}
+
+/// Shows `target`; quiet unless it can't.
+fn focus(target: SpeakerTarget) -> anyhow::Result<()> {
+    let request = Request::Focus(named(target));
+    let reply = protocol::ask(&common::paths::socket(), &request)?;
+    let reply = protocol::outcome(&reply)?;
+    anyhow::ensure!(reply == "ok", "woofer did not say it showed the agent");
+    Ok(())
+}
+
 /// Live mode as `switch` says, or flipped: prints which it now is.
 fn live(switch: Option<Switch>) -> anyhow::Result<()> {
     let on = switch.map(|switch| switch == Switch::On);
@@ -810,6 +860,28 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
         Command::Live { switch } => live(switch),
         Command::Status { json } => runtime.block_on(status(&Config::load(), json)),
         Command::Now { json, after } => now(json, after),
+        Command::Speaker {
+            json,
+            pid,
+            label,
+            name,
+            project,
+            folder,
+        } => speaker(
+            json,
+            SpeakerTarget {
+                pid,
+                name,
+                project,
+                folder,
+                label,
+            },
+        ),
+        Command::Focus { pid, label } => focus(SpeakerTarget {
+            pid,
+            label,
+            ..SpeakerTarget::default()
+        }),
         Command::Hush => runtime.block_on(hush(&Config::load())),
         Command::Mute { ending } => runtime.block_on(mute(&Config::load(), ending)),
         Command::Unmute => runtime.block_on(unmute(&Config::load())),
@@ -842,12 +914,6 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             timings,
             chunk_ms,
         } => transcribe(&wav, timings, chunk_ms),
-        Command::Herdr {
-            action: HerdrAction::Install,
-        } => woofer::herdr::install(),
-        Command::Herdr {
-            action: HerdrAction::Uninstall,
-        } => woofer::herdr::uninstall(),
         Command::Models { part, fetch } => runtime.block_on(models(&Config::load(), part, fetch)),
         Command::Config { action: None } => {
             woofer::tui::run(runtime.handle().clone(), Config::load().base_url())

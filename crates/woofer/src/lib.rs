@@ -3,15 +3,15 @@
 //! tested: the parts, the daemon and its socket, `woofer transcribe`, where
 //! the log goes, what `woofer status` says, how each part is started and
 //! stopped, the settings screen, the settings read and written without
-//! it, and the Herdr mod.
+//! it, and where the agent speaking is.
 
 pub mod checklist;
 pub mod clone;
 pub mod daemon;
 pub mod hear;
-pub mod herdr;
 pub mod logging;
 pub mod part;
+pub mod place;
 pub mod service;
 pub mod settings;
 pub mod status;
