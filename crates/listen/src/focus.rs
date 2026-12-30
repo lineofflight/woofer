@@ -110,7 +110,7 @@ pub fn folder_of(path: &Path) -> Option<PathBuf> {
 }
 
 /// A command started, its output read on a thread of its own.
-pub(crate) struct Running {
+pub struct Running {
     child: Child,
     output: Receiver<String>,
 }
@@ -122,7 +122,7 @@ pub(crate) fn start(program: &Path, args: &[impl AsRef<OsStr>]) -> Option<Runnin
 }
 
 /// As `start`, `command` as it is made, its input told by it.
-pub(crate) fn run(command: &mut Command) -> Option<Running> {
+pub fn run(command: &mut Command) -> Option<Running> {
     let mut child = command
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -149,12 +149,12 @@ impl Running {
     }
 
     /// What it printed, if it has ended by `deadline`: else it is killed.
-    pub(crate) fn finish(self, deadline: Instant) -> Option<String> {
+    pub fn finish(self, deadline: Instant) -> Option<String> {
         self.end(deadline).0
     }
 
     /// As `finish`, if it also exited successfully.
-    pub(crate) fn succeeded(self, deadline: Instant) -> Option<String> {
+    pub fn succeeded(self, deadline: Instant) -> Option<String> {
         match self.end(deadline) {
             (Some(text), Some(status)) if status.success() => Some(text),
             _ => None,

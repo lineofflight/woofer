@@ -12,6 +12,7 @@ pub mod hear;
 pub mod herdr;
 pub mod logging;
 pub mod part;
+pub mod place;
 pub mod service;
 pub mod settings;
 pub mod status;
