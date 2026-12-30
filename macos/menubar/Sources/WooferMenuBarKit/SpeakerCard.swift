@@ -63,11 +63,103 @@ public func speakerCardWidth(for label: String) -> CGFloat {
     min(216, max(104, (44 + Double(label.count) * 6.8).rounded(.up)))
 }
 
-/// Where the card goes on a screen, `visible` less its menu bar and Dock:
-/// in the top right corner, 16 points off the edge, so it grows to the
-/// left, and 54 off the top, clear of an app's toolbar.
+/// How far the card keeps from a screen's edges.
+private let speakerCardMargin: CGFloat = 16
+
+/// Where the card goes on a screen, `visible` less its menu bar and Dock,
+/// until you move it: in the top right corner, 16 points off the edge, so
+/// it grows to the left, and 54 off the top, clear of an app's toolbar.
 public func speakerCardFrame(size: CGSize, in visible: CGRect) -> CGRect {
-    CGRect(x: visible.maxX - 16 - size.width, y: visible.maxY - 54 - size.height, width: size.width, height: size.height)
+    CGRect(x: visible.maxX - speakerCardMargin - size.width, y: visible.maxY - 54 - size.height, width: size.width, height: size.height)
+}
+
+/// Where the menu bar keeps where you left the card.
+public let speakerCardPositionKey = "speakerCardPosition"
+
+/// Where you left the card, as how far across and up the room it has to
+/// move in on its screen, 0 to 1, so it fits any other: at 1 across its
+/// right edge stays as its label changes, at 0 its left, at 0.5 its middle.
+public struct SpeakerCardAnchor: Equatable {
+    public let rx: CGFloat
+    public let ry: CGFloat
+
+    /// Held within 0 to 1, which keeps the card on the screen.
+    public init(rx: CGFloat, ry: CGFloat) {
+        self.rx = min(1, max(0, rx))
+        self.ry = min(1, max(0, ry))
+    }
+
+    /// For the card left at `frame` on a screen, `visible` less its menu
+    /// bar and Dock.
+    public init(of frame: CGRect, in visible: CGRect) {
+        let room = speakerCardRoom(size: frame.size, in: visible)
+        self.init(
+            rx: room.width > 0 ? (frame.minX - room.minX) / room.width : 0,
+            ry: room.height > 0 ? (frame.minY - room.minY) / room.height : 0
+        )
+    }
+
+    /// From what the defaults hold: nil unless you have moved the card.
+    public init?(stored: Any?) {
+        guard let stored = stored as? [String: Double], let rx = stored["rx"], let ry = stored["ry"],
+              rx.isFinite, ry.isFinite
+        else { return nil }
+        self.init(rx: rx, ry: ry)
+    }
+
+    /// For the defaults to hold.
+    public var stored: [String: Double] { ["rx": rx, "ry": ry] }
+}
+
+/// Where the card's bottom left corner may be on a screen.
+private func speakerCardRoom(size: CGSize, in visible: CGRect) -> CGRect {
+    CGRect(
+        x: visible.minX + speakerCardMargin, y: visible.minY + speakerCardMargin,
+        width: max(0, visible.width - 2 * speakerCardMargin - size.width),
+        height: max(0, visible.height - 2 * speakerCardMargin - size.height)
+    )
+}
+
+/// Where the card goes on a screen for `anchor`, on whole points; where it
+/// starts if you never moved it.
+public func speakerCardFrame(size: CGSize, at anchor: SpeakerCardAnchor?, in visible: CGRect) -> CGRect {
+    guard let anchor else { return speakerCardFrame(size: size, in: visible) }
+    let room = speakerCardRoom(size: size, in: visible)
+    let origin = CGPoint(x: (room.minX + anchor.rx * room.width).rounded(), y: (room.minY + anchor.ry * room.height).rounded())
+    return CGRect(origin: origin, size: size)
+}
+
+/// A press on the card, which drags it once the pointer is more than 4
+/// points from where it began, and until then is a click. In the screens'
+/// own coordinates, as the card moves under the pointer.
+public struct SpeakerCardDrag: Equatable {
+    private static let threshold: CGFloat = 4
+
+    public private(set) var pointer: CGPoint
+    /// Whether it drags the card, brought back to where it began or not.
+    public private(set) var moving = false
+    private let start: CGPoint
+    /// Where on the card it is held, 0 to 1 across and up: it stays under
+    /// the pointer as its label changes.
+    private let grip: CGPoint
+
+    public init(from pointer: CGPoint, on frame: CGRect) {
+        self.pointer = pointer
+        start = pointer
+        grip = CGPoint(x: (pointer.x - frame.minX) / frame.width, y: (pointer.y - frame.minY) / frame.height)
+    }
+
+    public mutating func move(to pointer: CGPoint) {
+        self.pointer = pointer
+        if hypot(pointer.x - start.x, pointer.y - start.y) > Self.threshold { moving = true }
+    }
+
+    /// Where the card goes, on whole points; nil while it is not dragged.
+    public func frame(size: CGSize) -> CGRect? {
+        guard moving else { return nil }
+        let origin = CGPoint(x: (pointer.x - grip.x * size.width).rounded(), y: (pointer.y - grip.y * size.height).rounded())
+        return CGRect(origin: origin, size: size)
+    }
 }
 
 /// The side of the card's cone, in points.
@@ -112,7 +204,9 @@ public struct SpeakerCardState: Equatable {
     /// Whether a click shows the speaker: not until woofer says so.
     public private(set) var focusable = false
     private var hovered = false
-    /// Whether the linger ended under the pointer, which holds the card.
+    private var dragging = false
+    /// Whether the linger ended under the pointer or mid-drag, either of
+    /// which holds the card.
     private var expired = false
     /// Who was clicked, whose card stays away for the rest of its turn.
     private var clickedSpeaker: Speaker?
@@ -159,14 +253,21 @@ public struct SpeakerCardState: Equatable {
     /// The pointer came over the card, or left it.
     public mutating func hoverChanged(_ hovered: Bool) {
         self.hovered = hovered
-        if !hovered, phase == .lingering, expired { hide() }
+        hideIfLetGo()
     }
 
-    /// The linger is over: the card goes, or waits for the pointer to.
+    /// The card started to be dragged, or was dropped.
+    public mutating func dragChanged(_ dragging: Bool) {
+        self.dragging = dragging
+        hideIfLetGo()
+    }
+
+    /// The linger is over: the card goes, or waits for the pointer to, or
+    /// for a drag to end.
     public mutating func lingerExpired() {
         guard phase == .lingering else { return }
         expired = true
-        if !hovered { hide() }
+        hideIfLetGo()
     }
 
     /// The card was clicked: returns who to show, the card hidden, or nil
@@ -176,6 +277,10 @@ public struct SpeakerCardState: Equatable {
         if phase == .speaking { clickedSpeaker = speaker }
         hide()
         return speaker
+    }
+
+    private mutating func hideIfLetGo() {
+        if phase == .lingering, expired, !hovered, !dragging { hide() }
     }
 
     private mutating func hide() {
