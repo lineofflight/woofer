@@ -52,6 +52,16 @@ final class SettingsModel: ObservableObject {
     }
     /// Told at once as `showHud` changes.
     var onHudSettingChanged: ((Bool) -> Void)?
+    /// Whether the card shows while an agent speaks: the menu bar's own
+    /// too.
+    @Published var showSpeakerCard = showsSpeakerCard(UserDefaults.standard.object(forKey: showsSpeakerCardKey)) {
+        didSet {
+            UserDefaults.standard.set(showSpeakerCard, forKey: showsSpeakerCardKey)
+            onSpeakerCardSettingChanged?(showSpeakerCard)
+        }
+    }
+    /// Told at once as `showSpeakerCard` changes.
+    var onSpeakerCardSettingChanged: ((Bool) -> Void)?
     /// woofer's state as last read, for the Dictation switch and the
     /// Permissions under it.
     @Published private(set) var status: Status? {

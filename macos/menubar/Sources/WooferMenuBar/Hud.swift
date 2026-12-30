@@ -11,11 +11,14 @@ import WooferMenuBarKit
 /// of a dictation comes with no connection to make first.
 /// Every ask is retried 5 s after woofer doesn't answer. When a
 /// dictation typed nothing, it shows why for a few seconds (`Notices`).
+/// While an agent speaks it shows the card that says which, unless that is
+/// turned off (`SpeakerCardState`), and a click on it shows the agent.
 /// Never logs the words.
 final class Hud {
     private static let retry: TimeInterval = 5
 
     private let panel = HudPanel()
+    private let speakerPanel = SpeakerPanel()
     /// A `woofer` of its own, so quitting ends its wait at once.
     private let shell: Shell
     private let client: Client
@@ -36,6 +39,11 @@ final class Hud {
                 if !enabled { self.sockets["/words"]?.cancel(with: .goingAway, reason: nil) }
             }
         }
+    }
+
+    /// Whether the card shows while an agent speaks.
+    var speakerCardEnabled: Bool {
+        didSet { follow(latest) }
     }
 
     /// Told on the main thread as agents are muted or unmuted, and as
@@ -60,12 +68,20 @@ final class Hud {
     /// The notice shown while no dictation is, until it is let go.
     private var notice: NoticeLine?
     private var letGo: DispatchWorkItem?
+    /// What woofer last said it is doing, the card for it, and the end of
+    /// the card's linger.
+    private var latest: Now?
+    private var card = SpeakerCardState()
+    private var linger: DispatchWorkItem?
 
-    init(wooferPath: String, enabled: Bool) {
+    init(wooferPath: String, enabled: Bool, speakerCardEnabled: Bool) {
         shell = Shell(path: wooferPath)
         client = Client(runner: shell)
         self.enabled = enabled
         open = enabled
+        self.speakerCardEnabled = speakerCardEnabled
+        speakerPanel.onHover = { [weak self] over in self?.change { $0.hoverChanged(over) } }
+        speakerPanel.onClick = { [weak self] in self?.clicked() }
     }
 
     func start() {
@@ -74,9 +90,9 @@ final class Hud {
         watcher.start()
         feed("/level", heard: { [weak self] message in
             guard let level = WooferMenuBarKit.level(message) else { return }
-            self?.onLevel(level)
+            self?.heard(level)
         }, connected: { [weak self] up in
-            if !up { self?.onLevel(0) }
+            if !up { self?.heard(0) }
         })
         feed("/words", heard: { [weak self] message in
             guard let self, let words = WooferMenuBarKit.words(message) else { return }
@@ -109,7 +125,7 @@ final class Hud {
                     n = nil
                     if answered { log("hud: woofer does not answer; asking again every 5 s") }
                     answered = false
-                    DispatchQueue.main.async { self.dictating = false; self.update(); self.onNow(nil) }
+                    DispatchQueue.main.async { self.dictating = false; self.update(); self.follow(nil); self.onNow(nil) }
                     if muted != nil {
                         muted = nil
                         DispatchQueue.main.async { self.onMuteChanged() }
@@ -131,6 +147,7 @@ final class Hud {
                         self.noticed(notice)
                     }
                     self.update()
+                    self.follow(now)
                     self.onNow(now)
                     self.onLive(now.live)
                 }
@@ -179,6 +196,61 @@ final class Hud {
         letGo?.cancel()
         letGo = nil
         notice = nil
+    }
+
+    private func heard(_ level: Double) {
+        if card.phase == .speaking { speakerPanel.heard(level) }
+        onLevel(level)
+    }
+
+    /// Has the card follow what woofer is doing, and asks where whoever
+    /// starts to speak is, off the main thread: the card shows meanwhile.
+    private func follow(_ now: Now?) {
+        latest = now
+        var asked: Speaker?
+        change { asked = $0.receive(now: now, enabled: speakerCardEnabled) }
+        guard let asked else { return }
+        DispatchQueue.global(qos: .userInitiated).async { [weak self, client] in
+            guard let place = client.speaker(asked) else {
+                log("speaker card: woofer does not say where the agent is")
+                return
+            }
+            log("speaker card: the agent is in \(place.kind)")
+            DispatchQueue.main.async { self?.change { $0.resolve(speaker: asked, place: place) } }
+        }
+    }
+
+    /// Changes the card, then shows it as it has become, and has its
+    /// linger start or end with it.
+    private func change(_ change: (inout SpeakerCardState) -> Void) {
+        let was = card
+        change(&card)
+        guard card != was else { return }
+        if card.phase != was.phase {
+            linger?.cancel()
+            linger = nil
+            if card.phase == .lingering {
+                speakerPanel.heard(0)
+                let item = DispatchWorkItem { [weak self] in self?.change { $0.lingerExpired() } }
+                linger = item
+                DispatchQueue.main.asyncAfter(deadline: .now() + speakerCardLinger, execute: item)
+            }
+        }
+        if card.phase == .hidden {
+            speakerPanel.hide()
+        } else {
+            speakerPanel.show(label: card.label, focusable: card.focusable)
+        }
+    }
+
+    /// Shows the agent whose card was clicked, off the main thread.
+    private func clicked() {
+        var clicked: Speaker?
+        change { clicked = $0.clicked() }
+        guard let clicked else { return }
+        DispatchQueue.global(qos: .userInitiated).async { [client] in
+            log(client.focus(clicked) ? "speaker card: showed the agent" : "speaker card: could not show the agent")
+        }
     }
 
     /// Follows `path` on speech's port while it answers, each message to

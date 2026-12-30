@@ -61,6 +61,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var hud: Hud?
     /// The window alone, shown by `--hud-preview`.
     private var preview: HudPanel?
+    /// The card alone, shown by `--speaker-preview`, and its made-up voice.
+    private var speakerPreview: SpeakerPanel?
+    private var voice: Timer?
     /// The icon alone, with states to pick, shown by `--icon-demo`.
     private var demo: IconDemo?
     /// Whether the Settings window must come forward again, after macOS
@@ -116,6 +119,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             log("showing the dictation window, window \(panel.windowNumber), as a preview until quit")
             return
         }
+        // `--speaker-preview LABEL`: the card shown while an agent speaks,
+        // for LABEL, a voice made up, until the app is quit; nothing else.
+        if let at = arguments.firstIndex(of: "--speaker-preview") {
+            previewSpeaker(at + 1 < arguments.count ? arguments[at + 1] : "Agent")
+            return
+        }
         // `--icon-demo`: the icon in the menu bar, its menu picking a
         // state, a voice made up for the ones that move; no woofer.
         if arguments.contains("--icon-demo") {
@@ -156,8 +165,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         registerAtLogin()
         keepSettingsForward()
         if let wooferPath {
-            let hud = Hud(wooferPath: wooferPath, enabled: settings.showHud)
+            let hud = Hud(wooferPath: wooferPath, enabled: settings.showHud, speakerCardEnabled: settings.showSpeakerCard)
             settings.onHudSettingChanged = { [weak hud] in hud?.enabled = $0 }
+            settings.onSpeakerCardSettingChanged = { [weak hud] in hud?.speakerCardEnabled = $0 }
             hud.onMuteChanged = { [weak self] in self?.refresh() }
             hud.onNow = { [weak self] in self?.icon?.show($0) }
             hud.onLevel = { [weak self] in self?.icon?.heard($0) }
@@ -168,6 +178,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let tab = settingsTab(arguments: CommandLine.arguments) {
             DispatchQueue.main.async { self.showSettings(on: tab) }
         }
+    }
+
+    private func previewSpeaker(_ label: String) {
+        let panel = SpeakerPanel()
+        panel.show(label: label, focusable: true)
+        speakerPreview = panel
+        let started = CACurrentMediaTime()
+        let timer = Timer(timeInterval: 0.05, repeats: true) { [weak panel] _ in
+            panel?.heard(MadeUpVoice.level(at: CACurrentMediaTime() - started))
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        voice = timer
+        log("showing the speaker card, window \(panel.windowNumber), as a preview until quit")
     }
 
     /// Ends the window's wait on woofer, so quitting is at once; for an
