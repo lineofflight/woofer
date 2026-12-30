@@ -12,7 +12,8 @@ import WooferMenuBarKit
 /// Every ask is retried 5 s after woofer doesn't answer. When a
 /// dictation typed nothing, it shows why for a few seconds (`Notices`).
 /// While an agent speaks it shows the card that says which, unless that is
-/// turned off (`SpeakerCardState`), and a click on it shows the agent.
+/// turned off (`SpeakerCardState`): a click on it shows the agent, a drag
+/// moves it.
 /// Never logs the words.
 final class Hud {
     private static let retry: TimeInterval = 5
@@ -81,6 +82,7 @@ final class Hud {
         open = enabled
         self.speakerCardEnabled = speakerCardEnabled
         speakerPanel.onHover = { [weak self] over in self?.change { $0.hoverChanged(over) } }
+        speakerPanel.onDrag = { [weak self] dragging in self?.change { $0.dragChanged(dragging) } }
         speakerPanel.onClick = { [weak self] in self?.clicked() }
     }
 

@@ -823,7 +823,7 @@ fn speaker_and_focus_ask_the_daemon_for_the_agent_named() {
             "focus" => "error: no agent has just spoken",
             line if line.starts_with("focus") => "ok",
             r#"speaker {"pid":9}"# => r#"{"label":"","kind":"none","focusable":false}"#,
-            _ => r#"{"label":"woofer / main","kind":"rex","focusable":true}"#,
+            _ => r#"{"label":"woofer/main","kind":"rex","focusable":true}"#,
         };
         kept.lock().unwrap().push(line);
         let _ = writeln!(client, "{reply}");
@@ -843,13 +843,13 @@ fn speaker_and_focus_ask_the_daemon_for_the_agent_named() {
         "--folder",
         "/b",
     ];
-    let place = "{\"label\":\"woofer / main\",\"kind\":\"rex\",\"focusable\":true}\n";
+    let place = "{\"label\":\"woofer/main\",\"kind\":\"rex\",\"focusable\":true}\n";
     assert_eq!(
         run(home.path(), &all),
         (place.into(), String::new(), Some(0))
     );
     let words = run(home.path(), &["speaker"]);
-    assert_eq!(words, ("woofer / main\n".into(), String::new(), Some(0)));
+    assert_eq!(words, ("woofer/main\n".into(), String::new(), Some(0)));
     let nowhere = run(home.path(), &["speaker", "--pid", "9"]);
     let why = "woofer: no agent has just spoken\n";
     assert_eq!(nowhere, (String::new(), why.into(), Some(1)));

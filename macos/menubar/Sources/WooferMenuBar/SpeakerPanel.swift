@@ -3,15 +3,19 @@ import WooferMenuBarKit
 
 /// The card shown while an agent speaks: the menu bar's cone, twice the
 /// size and moving with the voice, over the agent's place on a chip of
-/// smoked glass, in the top right corner, over everything and every
-/// Space. It takes clicks but never the keyboard, nor comes in front as
-/// an app would.
+/// smoked glass, in the top right corner until you drag it elsewhere, over
+/// everything and every Space. It takes clicks but never the keyboard, nor
+/// comes in front as an app would.
 final class SpeakerPanel {
     private let panel: NSPanel
     private let view = SpeakerView()
+    /// The press on the card, until it is let go or the card hidden.
+    private var drag: SpeakerCardDrag?
 
     /// Told as the pointer comes over the card and leaves it.
     var onHover: (Bool) -> Void = { _ in }
+    /// Told as the card starts to be dragged and as it is dropped.
+    var onDrag: (Bool) -> Void = { _ in }
     /// Told as the card is clicked, focusable or not.
     var onClick: () -> Void = {}
 
@@ -36,20 +40,24 @@ final class SpeakerPanel {
         panel.contentView = view
         view.onHover = { [weak self] in self?.onHover($0) }
         view.onClick = { [weak self] in self?.onClick() }
+        view.onPress = { [weak self] in self?.pressed(at: $0) }
+        view.onMove = { [weak self] in self?.moved(to: $0) }
+        view.onRelease = { [weak self] in self?.released() }
     }
 
     /// The window's number, for `screencapture -l` to take it alone.
     var windowNumber: Int { panel.windowNumber }
 
     /// Shows the card for `label`, a click on it to be had if `focusable`:
-    /// on the screen in use as it appears, then there until it is hidden,
-    /// its right edge still as the label changes.
+    /// on the screen in use as it appears, then there until it is hidden or
+    /// dragged to another, where you last left it.
     func show(label: String, focusable: Bool) {
         view.show(label: label, focusable: focusable)
         let appears = !panel.isVisible
         guard let screen = appears ? Self.screenInUse : panel.screen ?? Self.screenInUse else { return }
         let size = CGSize(width: speakerCardWidth(for: label), height: speakerCardHeight)
-        let frame = speakerCardFrame(size: size, in: screen.visibleFrame)
+        let anchor = SpeakerCardAnchor(stored: UserDefaults.standard.object(forKey: speakerCardPositionKey))
+        let frame = drag?.frame(size: size) ?? speakerCardFrame(size: size, at: anchor, in: screen.visibleFrame)
         if appears || frame != panel.frame {
             panel.setFrame(frame, display: true)
         }
@@ -65,16 +73,57 @@ final class SpeakerPanel {
 
     func hide() {
         guard panel.isVisible else { return }
+        drag = nil
         panel.orderOut(nil)
         view.reset()
         log("speaker card: hidden")
     }
 
+    private func pressed(at pointer: CGPoint) {
+        drag = SpeakerCardDrag(from: pointer, on: panel.frame)
+    }
+
+    /// Follows the pointer, off a screen's edge too: the card comes back
+    /// on as it is dropped.
+    private func moved(to pointer: CGPoint) {
+        guard var drag else { return }
+        let was = drag.moving
+        drag.move(to: pointer)
+        self.drag = drag
+        guard let frame = drag.frame(size: panel.frame.size) else { return }
+        panel.setFrameOrigin(frame.origin)
+        if !was { onDrag(true) }
+    }
+
+    /// Ends a click, or drops the card on the screen under the pointer and
+    /// keeps where.
+    private func released() {
+        guard let drag else { return }
+        self.drag = nil
+        guard drag.moving else {
+            onClick()
+            return
+        }
+        if let visible = (Self.screen(under: drag.pointer) ?? panel.screen)?.visibleFrame {
+            let anchor = SpeakerCardAnchor(of: panel.frame, in: visible)
+            UserDefaults.standard.set(anchor.stored, forKey: speakerCardPositionKey)
+            panel.setFrame(speakerCardFrame(size: panel.frame.size, at: anchor, in: visible), display: true)
+            log("speaker card: moved to \(Int(panel.frame.minX)),\(Int(panel.frame.minY))")
+        }
+        // Dropped, it may have come back on the screen from under the
+        // pointer, of which no exit tells.
+        view.hover(panel.frame.contains(NSEvent.mouseLocation))
+        onDrag(false)
+    }
+
     /// The screen with the window you type in, else the one under the
     /// pointer.
     private static var screenInUse: NSScreen? {
-        let pointer = NSEvent.mouseLocation
-        return NSScreen.main ?? NSScreen.screens.first { NSMouseInRect(pointer, $0.frame, false) } ?? NSScreen.screens.first
+        NSScreen.main ?? screen(under: NSEvent.mouseLocation) ?? NSScreen.screens.first
+    }
+
+    private static func screen(under pointer: CGPoint) -> NSScreen? {
+        NSScreen.screens.first { NSMouseInRect(pointer, $0.frame, false) }
     }
 }
 
@@ -91,6 +140,10 @@ private final class SpeakerView: NSView {
     let cone = ConeView()
     var onHover: (Bool) -> Void = { _ in }
     var onClick: () -> Void = {}
+    /// A press, its moves and its end, where on the screens the pointer is.
+    var onPress: (CGPoint) -> Void = { _ in }
+    var onMove: (CGPoint) -> Void = { _ in }
+    var onRelease: () -> Void = {}
 
     private let chip = SpeakerView.glass()
     private let label = NSTextField(labelWithString: "")
@@ -99,7 +152,7 @@ private final class SpeakerView: NSView {
 
     init() {
         super.init(frame: CGRect(x: 0, y: 0, width: speakerCardWidth(for: ""), height: speakerCardHeight))
-        label.font = .systemFont(ofSize: 11.5, weight: .medium)
+        label.font = .systemFont(ofSize: 11.5, weight: .regular)
         label.textColor = .white
         label.alignment = .center
         label.lineBreakMode = .byTruncatingTail
@@ -171,12 +224,14 @@ private final class SpeakerView: NSView {
 
     override func mouseExited(with event: NSEvent) { hover(false) }
 
-    /// Kept, so the click ends here.
-    override func mouseDown(with event: NSEvent) {}
-
-    override func mouseUp(with event: NSEvent) {
-        if bounds.contains(convert(event.locationInWindow, from: nil)) { onClick() }
+    override func mouseDown(with event: NSEvent) {
+        onPress(window?.convertPoint(toScreen: event.locationInWindow) ?? NSEvent.mouseLocation)
     }
+
+    /// Not where the event says, which is on a window that has moved since.
+    override func mouseDragged(with event: NSEvent) { onMove(NSEvent.mouseLocation) }
+
+    override func mouseUp(with event: NSEvent) { onRelease() }
 
     override func accessibilityPerformPress() -> Bool {
         guard focusable else { return false }
@@ -184,7 +239,7 @@ private final class SpeakerView: NSView {
         return true
     }
 
-    private func hover(_ hovered: Bool) {
+    func hover(_ hovered: Bool) {
         self.hovered = hovered
         tint()
         onHover(hovered)
