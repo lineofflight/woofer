@@ -572,7 +572,7 @@ fn joined(names: [&str; 2]) -> String {
         .into_iter()
         .filter(|name| !name.trim().is_empty())
         .collect();
-    names.join(" / ")
+    names.join("/")
 }
 
 /// Whether a tab's `label` is none its user gave it: empty, or Rex's own,
@@ -844,8 +844,8 @@ mod tests {
     fn a_place_is_one_line_of_json() {
         let line = |place| serde_json::to_string(&place).unwrap();
         assert_eq!(
-            line(place("woofer / main", PlaceKind::Rex)),
-            r#"{"label":"woofer / main","kind":"rex","focusable":true}"#
+            line(place("woofer/main", PlaceKind::Rex)),
+            r#"{"label":"woofer/main","kind":"rex","focusable":true}"#
         );
         assert_eq!(
             line(place("a\nb", PlaceKind::None)),
@@ -867,8 +867,8 @@ mod tests {
             procs
         });
         let at = |pid| places.resolve(&speaker(pid, None));
-        assert_eq!(at(14), place("work / orchestrator", PlaceKind::Rex));
-        assert_eq!(at(24), place("work / woofer", PlaceKind::Rex));
+        assert_eq!(at(14), place("work/orchestrator", PlaceKind::Rex));
+        assert_eq!(at(24), place("work/woofer", PlaceKind::Rex));
         // Its session is called as its project is.
         assert_eq!(at(800), place("woofer", PlaceKind::Rex));
         let unplaced = SpeakerTarget {
@@ -902,7 +902,7 @@ mod tests {
         let target = speaker(50, Some("block:a"));
         assert_eq!(
             desk.places().resolve(&target),
-            place("work / orchestrator", PlaceKind::Rex)
+            place("work/orchestrator", PlaceKind::Rex)
         );
         assert!(!desk.called("process"), "found by its label alone");
         desk.places().focus(&target).unwrap();
@@ -981,7 +981,7 @@ mod tests {
         let target = speaker(23, Some("devbox/block:a"));
         assert_eq!(
             desk.places().resolve(&target),
-            place("work / orchestrator", PlaceKind::Rex)
+            place("work/orchestrator", PlaceKind::Rex)
         );
         desk.places().focus(&target).unwrap();
         for call in desk.calls() {
@@ -1038,13 +1038,13 @@ mod tests {
         let at = |pid, label| places.resolve(&speaker(pid, label));
         assert_eq!(
             at(50, Some("rig/t3")),
-            place("api / claude", PlaceKind::Herdr)
+            place("api/claude", PlaceKind::Herdr)
         );
-        assert_eq!(at(50, Some("t9")), place("api / claude", PlaceKind::Herdr));
-        assert_eq!(at(50, Some("t3")), place("agents / pi", PlaceKind::Herdr));
+        assert_eq!(at(50, Some("t9")), place("api/claude", PlaceKind::Herdr));
+        assert_eq!(at(50, Some("t3")), place("agents/pi", PlaceKind::Herdr));
         assert_eq!(at(50, Some("t4")), place("agents", PlaceKind::Herdr));
         assert!(!desk.called("hc "), "found by their labels alone");
-        assert_eq!(at(33, None), place("agents / pi", PlaceKind::Herdr));
+        assert_eq!(at(33, None), place("agents/pi", PlaceKind::Herdr));
         assert!(!desk.called("hc get rig/"), "asked over SSH");
 
         places.focus(&speaker(33, None)).unwrap();
@@ -1079,9 +1079,9 @@ mod tests {
         // Rex, were its server an app, would be above the ssh.
         places.app = Box::new(|pid| (pid == 9).then(|| "com.superlogical.rex".into()));
         let at = |label| places.resolve(&speaker(23, label));
-        assert_eq!(at(Some("rig/t3")), place("api / claude", PlaceKind::Herdr));
+        assert_eq!(at(Some("rig/t3")), place("api/claude", PlaceKind::Herdr));
         // Its terminal t3, not the one of that name here.
-        assert_eq!(at(Some("t3")), place("api / claude", PlaceKind::Herdr));
+        assert_eq!(at(Some("t3")), place("api/claude", PlaceKind::Herdr));
         for label in [Some("rig/t7"), Some("t4"), Some("block:gone"), None] {
             assert_eq!(at(label), place("woofer", PlaceKind::None), "{label:?}");
         }
