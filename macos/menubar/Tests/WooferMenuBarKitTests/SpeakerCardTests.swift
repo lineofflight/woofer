@@ -43,7 +43,7 @@ private let dictating = Now(n: 3, dictating: true, speaking: false)
             let frame = speakerCardFrame(size: size, in: visible)
             #expect(frame.size == size)
             #expect(frame.maxX == visible.maxX - 16)
-            #expect(frame.maxY == visible.maxY - 16)
+            #expect(frame.maxY == visible.maxY - 54)
         }
     }
 

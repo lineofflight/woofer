@@ -64,10 +64,10 @@ public func speakerCardWidth(for label: String) -> CGFloat {
 }
 
 /// Where the card goes on a screen, `visible` less its menu bar and Dock:
-/// in the top right corner, 16 points off both edges, so it grows to the
-/// left.
+/// in the top right corner, 16 points off the edge, so it grows to the
+/// left, and 54 off the top, clear of an app's toolbar.
 public func speakerCardFrame(size: CGSize, in visible: CGRect) -> CGRect {
-    CGRect(x: visible.maxX - 16 - size.width, y: visible.maxY - 16 - size.height, width: size.width, height: size.height)
+    CGRect(x: visible.maxX - 16 - size.width, y: visible.maxY - 54 - size.height, width: size.width, height: size.height)
 }
 
 /// The side of the card's cone, in points.
