@@ -54,12 +54,18 @@ Hold Right Command while you speak and let go when you're done, or tap it and sp
 
 Run `woofer --help` for the full command list.
 
-A [Herdr](https://github.com/lineofflight/herdr) mod in [integrations/herdr/woofer](integrations/herdr/woofer) shows which agent is speaking, as a pulsing cone over its space and tab, floating at the window's top right, and a click on it shows the agent. It comes with woofer: install it into Herdr, then open it once on each layout you use:
+While an agent speaks, a small card floats at the top right of the screen you're on, over any app and in full screen: a cone that pulses with the voice, over where the agent is. In [Rex](https://www.superlogical.com/rex) that's its session and tab, in [Herdr](https://github.com/lineofflight/herdr) its space and tab, and anywhere else its project. Click it to go there: to the agent's own pane in Rex or Herdr, or to the app it runs in. The card stays for a moment after the agent finishes, and never shows while you dictate. To do without it, turn off "Show on screen while an agent speaks" in Settings > Agents.
 
-    woofer herdr install
-    herdr-app do mod.open '{"name":"woofer"}'
+`woofer focus` does the same as a click, for the agent speaking or the last one to within 10 seconds. To put it on a key in Rex, add this to its `init.lua`:
 
-Or open woofer from the command palette (Cmd+Shift+P). It comes back with that layout from then on. Run `woofer herdr install` again after upgrading woofer to update the mod, and `woofer herdr uninstall` to remove it.
+    rex.action{
+      name  = "show_speaker",
+      title = "Show Speaking Agent",
+      run   = function() rex.exec{ "woofer", "focus" } end,
+    }
+    rex.bind("ctrl+cmd+s", "show_speaker")
+
+Keep the action: a function bound straight to the key would hold Rex up while woofer asks it for the pane. If Rex doesn't find `woofer`, give its full path.
 
 ## Voices
 

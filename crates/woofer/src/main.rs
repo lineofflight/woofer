@@ -167,11 +167,6 @@ enum Command {
         #[arg(long, default_value_t = 80, value_name = "MS", requires = "wav")]
         chunk_ms: u32,
     },
-    /// Install or remove the Herdr mod, which shows which agent speaks.
-    Herdr {
-        #[command(subcommand)]
-        action: HerdrAction,
-    },
     /// Press, release, toggle or cancel dictation's key, as the key
     /// itself would: for scripts and the tests.
     #[command(hide = true)]
@@ -235,15 +230,6 @@ enum HistoryAction {
     },
     /// Forget them all.
     Clear,
-}
-
-/// What `woofer herdr` does with the mod built into woofer.
-#[derive(Subcommand)]
-enum HerdrAction {
-    /// Install the mod in Herdr, or update it to this woofer's.
-    Install,
-    /// Remove the mod from Herdr.
-    Uninstall,
 }
 
 /// What `woofer config` does without its screen, for scripts and the menu
@@ -927,12 +913,6 @@ fn dispatch(command: Command) -> anyhow::Result<()> {
             timings,
             chunk_ms,
         } => transcribe(&wav, timings, chunk_ms),
-        Command::Herdr {
-            action: HerdrAction::Install,
-        } => woofer::herdr::install(),
-        Command::Herdr {
-            action: HerdrAction::Uninstall,
-        } => woofer::herdr::uninstall(),
         Command::Models { part, fetch } => runtime.block_on(models(&Config::load(), part, fetch)),
         Command::Config { action: None } => {
             woofer::tui::run(runtime.handle().clone(), Config::load().base_url())

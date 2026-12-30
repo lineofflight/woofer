@@ -261,8 +261,8 @@ impl PartState {
 
 /// The longest `now after <n>` waits for a change: then it answers with
 /// what woofer is doing all the same, its `n` as it was, so a client that
-/// loops asks again, and one run by a program with a time limit, such as
-/// a Herdr mod's 10 minutes, ends within it.
+/// loops asks again, and one run by a program with a time limit ends
+/// within it.
 pub const WAIT: Duration = Duration::from_secs(300);
 
 /// What woofer is doing, as `now` answers. `n` counts the changes to the
