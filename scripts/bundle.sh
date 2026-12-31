@@ -37,7 +37,7 @@ sign() {
 		codesign --force --options runtime --timestamp "$@" --sign "$identity" "$code"
 	else
 		codesign --force --options runtime --timestamp "$@" --sign "$identity" "$code" ||
-			codesign --force --options runtime "$@" --sign "$identity" "$code"
+			codesign --force --options runtime --timestamp=none "$@" --sign "$identity" "$code"
 	fi
 	codesign --verify --strict "$code"
 }
