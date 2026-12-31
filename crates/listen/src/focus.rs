@@ -1,7 +1,7 @@
 //! The folder the app in front works in, which says whose vocabulary a
 //! dictation is heard with (`project`): the folder of the document its
 //! window shows, as an editor's file or a terminal's directory, or, in
-//! Herdr, the directory of the terminal with focus.
+//! Herdr and Rex, the directory of the terminal with focus.
 //!
 //! A window names its document to Accessibility as a `file:` URL
 //! (`AXDocument`): Terminal, Ghostty and iTerm2 name the shell's
@@ -13,17 +13,24 @@
 //! as it asks every machine, over SSH. A terminal on another machine has
 //! no folder here.
 //!
+//! Rex names none either. Its command tells which sessions its app has
+//! (`client.list`), but not which of them is in the window: the window's
+//! title does (`AXTitle`), by the session's label. The session tells which
+//! block has focus (`session.view`), and the block where its program works
+//! (`process`). `terminal` types into the block found the same way.
+//!
 //! woofer holds the user's grants, the microphone's and Accessibility's,
-//! and a program it runs has them too. So it runs Herdr's two commands
-//! only where each is Herdr's own: on a Mac, code signed by Herdr's
+//! and a program it runs has them too. So it runs Herdr's two commands and
+//! Rex's only where each is the app's own: on a Mac, code signed by its
 //! developer and whole on disk (`signed`), checked once for each build
 //! of each.
 //!
 //! All of it is local and has a deadline: `within` gives up after
 //! `BUDGET`, whatever the lookup waits on, and a dictation is then heard
 //! with the user's vocabulary alone. Herdr answers in 10 to 25 ms, as
-//! `examples/folder_probe.rs` measures it; a window's document is two
-//! calls to Accessibility.
+//! `examples/folder_probe.rs` measures it, and Rex's commands take about
+//! 10 ms each; a window's document and title are three calls to
+//! Accessibility.
 
 use std::ffi::OsStr;
 use std::io::{Read, Write};
@@ -35,12 +42,13 @@ use std::time::{Duration, Instant};
 /// The longest a dictation waits to learn the folder in front.
 pub const BUDGET: Duration = Duration::from_millis(150);
 
-/// What is in front: the app, by its executable, and the document its
-/// focused window names, if it names one.
+/// What is in front: the app, by its executable, and the document and the
+/// title its focused window names, if it names them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Front {
     pub app: PathBuf,
     pub document: Option<String>,
+    pub title: Option<String>,
 }
 
 /// What `lookup` finds, if it does within `budget`; it runs on a thread of
@@ -64,11 +72,15 @@ pub type Trusted<'a> = &'a dyn Fn(&Path) -> bool;
 
 /// The folder `front` works in, asked for until `deadline` at most: in
 /// Herdr the focused terminal's, with `home` the user's home directory,
-/// where Herdr's core is, each of Herdr's commands run only if `trusted`;
-/// else the folder of the document in front.
+/// where Herdr's core is, and in Rex the focused block's, each of their
+/// commands run only if `trusted`, as `signed::of` tells for the app; else
+/// the folder of the document in front.
 pub fn folder(front: &Front, home: &Path, trusted: Trusted, deadline: Instant) -> Option<PathBuf> {
     if herdr::is(&front.app) {
         return herdr::folder(&front.app, &herdr::core(home), trusted, deadline);
+    }
+    if rex::is(&front.app) {
+        return rex::folder(&front.app, front.title.as_deref(), trusted, deadline);
     }
     folder_of(&file_url(front.document.as_deref()?)?)
 }
@@ -107,6 +119,20 @@ pub fn folder_of(path: &Path) -> Option<PathBuf> {
     } else {
         path.parent().map(Path::to_path_buf)
     }
+}
+
+/// `program`, to be run as if from no terminal: where woofer was started
+/// from one of Rex's or Herdr's, their variables would have a command act
+/// for that terminal, or on it.
+pub fn command(program: &Path) -> Command {
+    let mut command = Command::new(program);
+    for (name, _) in std::env::vars_os() {
+        let bytes = name.as_encoded_bytes();
+        if bytes.starts_with(b"REX_") || bytes.starts_with(b"HC_") {
+            command.env_remove(name);
+        }
+    }
+    command
 }
 
 /// A command started, its output read on a thread of its own.
@@ -316,6 +342,146 @@ pub mod herdr {
     }
 }
 
+/// Rex, asked which of its blocks has focus, and where that one works.
+pub mod rex {
+    use super::{Instant, Path, PathBuf, Running, Trusted, command, run};
+    use serde_json::{Value, json};
+    use std::process::{Command, Stdio};
+
+    /// Whether `app`, an executable, is Rex's: `Rex` in `Rex.app`.
+    pub fn is(app: &Path) -> bool {
+        app.file_name().is_some_and(|name| name == "Rex")
+            && app.components().any(|part| part.as_os_str() == "Rex.app")
+    }
+
+    /// Rex's command, in the bundle `app`, its executable, is in.
+    pub fn program(app: &Path) -> Option<PathBuf> {
+        let contents = app.parent()?.parent()?;
+        Some(contents.join("Helpers/Rex Server.rex/Contents/MacOS/rex"))
+    }
+
+    /// Rex's command with `args`, for the server that runs: none is started.
+    pub(crate) fn told(rex: &Path, args: &[&str]) -> Command {
+        let mut command = command(rex);
+        command.arg("--autostart=false").args(args);
+        command
+    }
+
+    /// The folder the block with focus in Rex's window works in, asked of
+    /// `app`, its executable, until `deadline`, with `title` the window's.
+    /// Rex's command is not run unless `trusted`.
+    pub fn folder(
+        app: &Path,
+        title: Option<&str>,
+        trusted: Trusted,
+        deadline: Instant,
+    ) -> Option<PathBuf> {
+        let title = || title.map(String::from);
+        let (rex, block) = focused(app, title, trusted, deadline)?;
+        cwd(&start(&rex, &["block", "call", "-b", &block, "process"])?.finish(deadline)?)
+    }
+
+    /// Rex's command and the block with focus in the window of `app`, its
+    /// executable, asked until `deadline`; the command is not run unless
+    /// `trusted`. The window's `title` is read only if it takes that to
+    /// tell its session.
+    pub(crate) fn focused(
+        app: &Path,
+        title: impl FnOnce() -> Option<String>,
+        trusted: Trusted,
+        deadline: Instant,
+    ) -> Option<(PathBuf, String)> {
+        let rex = program(app)?;
+        if !trusted(&rex) {
+            return None;
+        }
+        let call =
+            |method: &str, args: Value| start(&rex, &["api", "call", method, &args.to_string()]);
+        // Both at once: neither needs the other's answer.
+        let clients = call("client.list", json!({"kinds": ["app"]}));
+        let sessions = call("session.list", json!({}));
+        let clients = clients.and_then(|clients| clients.finish(deadline));
+        let sessions = sessions.and_then(|sessions| sessions.finish(deadline));
+        let session = session(&clients?, sessions.as_deref(), title)?;
+        let view = call("session.view", json!({ "session_id": session }))?;
+        Some((rex, block(&view.finish(deadline)?)?))
+    }
+
+    fn start(rex: &Path, args: &[&str]) -> Option<Running> {
+        run(told(rex, args).stdin(Stdio::null()))
+    }
+
+    /// The session in the window of Rex's app: of those the apps on this
+    /// machine are attached to, as `client.list` tells, the only one, else
+    /// the one the window's `title` names by its label in `session.list`.
+    pub fn session(
+        clients: &str,
+        sessions: Option<&str>,
+        title: impl FnOnce() -> Option<String>,
+    ) -> Option<String> {
+        let clients: Value = serde_json::from_str(clients).ok()?;
+        let mut attached: Vec<&str> = clients["clients"]
+            .as_array()?
+            .iter()
+            .filter(|client| {
+                client["info"]["kind"] == "app"
+                    && client["principal"]["transport"] == "unix"
+                    && client["connection_state"] != "lost"
+            })
+            .filter_map(|client| client["session_ids"].as_array())
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        attached.sort_unstable();
+        attached.dedup();
+        if let [session] = attached[..] {
+            return Some(session.to_string());
+        }
+        let sessions: Value = serde_json::from_str(sessions?).ok()?;
+        let title = title()?;
+        let mut named = sessions["sessions"].as_array()?.iter().filter_map(|told| {
+            let session = told["session_id"].as_str()?;
+            let label = told["label"].as_str()?;
+            (attached.contains(&session) && names(&title, label)).then_some(session)
+        });
+        let session = named.next()?;
+        // Several may be called the same: nothing says which it is then.
+        named.next().is_none().then(|| session.to_string())
+    }
+
+    /// Whether a window's `title`, `<tab> - <session>` or the session
+    /// alone, may be of the session called `label`. Either may have a
+    /// ` - ` of its own.
+    fn names(title: &str, label: &str) -> bool {
+        !label.is_empty()
+            && title
+                .strip_suffix(label)
+                .is_some_and(|tab| tab.is_empty() || tab.ends_with(" - "))
+    }
+
+    /// Where a block's program works, as its `process` tells: the one in
+    /// front in it, else the one it was started with.
+    pub fn cwd(process: &str) -> Option<PathBuf> {
+        let process: Value = serde_json::from_str(process).ok()?;
+        ["foreground", "child"]
+            .iter()
+            .filter_map(|which| process[which]["cwd"].as_str())
+            .map(PathBuf::from)
+            .find(|folder| folder.is_absolute())
+    }
+
+    /// The block that typing goes to in a session, as `session.view` tells it.
+    pub fn block(view: &str) -> Option<String> {
+        let view: Value = serde_json::from_str(view).ok()?;
+        let active = view["active_window_id"].as_str()?;
+        let window = view["windows"]
+            .as_array()?
+            .iter()
+            .find(|window| window["window_id"] == active)?;
+        window["focused_block_id"].as_str().map(String::from)
+    }
+}
+
 /// Whose a program is, by its signature, on a Mac.
 pub mod signed {
     use core_foundation::base::{CFType, CFTypeRef, TCFType};
@@ -450,6 +616,13 @@ pub mod signed {
         checked(path, REX)
     }
 
+    /// What tells whether a program is the own of `app`, an executable,
+    /// and so may be run for it: Rex's developer's for Rex, and Herdr's
+    /// for any other.
+    pub fn of(app: &Path) -> fn(&Path) -> bool {
+        if super::rex::is(app) { rex } else { herdr }
+    }
+
     /// Whether the program at `path` meets `requirement`, the one it is
     /// always asked of, checked again only once the file has changed.
     fn checked(path: &Path, requirement: &str) -> bool {
@@ -566,6 +739,7 @@ pub mod signed {
 mod tests {
     use super::herdr::{Focus, Place};
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn a_file_url_names_a_path_on_this_machine() {
@@ -620,6 +794,7 @@ mod tests {
         let front = |document: Option<String>| Front {
             app: PathBuf::from("/Applications/Zed.app/Contents/MacOS/zed"),
             document,
+            title: None,
         };
         let deadline = Instant::now() + BUDGET;
         let url = format!("file://{}", file.display());
@@ -835,6 +1010,7 @@ mod tests {
         let front = Front {
             app: PathBuf::from("/tmp/Herdr.app/Contents/MacOS/Herdr"),
             document: Some(format!("file://{}", dir.path().display())),
+            title: None,
         };
         assert_eq!(folder(&front, dir.path(), &|_| false, later), None);
     }
@@ -877,5 +1053,285 @@ mod tests {
             "{:?}",
             started.elapsed()
         );
+    }
+
+    /// What `client.list` tells of `clients`, each its kind, transport,
+    /// state and sessions.
+    fn clients(clients: &[(&str, &str, &str, &[&str])]) -> String {
+        let clients: Vec<_> = clients
+            .iter()
+            .map(|(kind, transport, state, sessions)| {
+                json!({
+                    "info": {"kind": kind},
+                    "principal": {"transport": transport},
+                    "connection_state": state,
+                    "session_ids": sessions,
+                })
+            })
+            .collect();
+        json!({ "clients": clients }).to_string()
+    }
+
+    /// What `session.list` tells of sessions `session:1` on, by label.
+    fn sessions(labels: &[&str]) -> String {
+        let sessions: Vec<_> = labels
+            .iter()
+            .enumerate()
+            .map(|(i, label)| json!({"session_id": format!("session:{}", i + 1), "label": label}))
+            .collect();
+        json!({ "sessions": sessions }).to_string()
+    }
+
+    /// Alone, the session the apps on this machine show is the one in
+    /// their window, whatever its title and with no list of sessions.
+    #[test]
+    fn rex_s_session_is_the_only_one_its_app_shows() {
+        let one = |told: &str| rex::session(told, None, || panic!("title read"));
+        let mac = ("app", "unix", "connected", &["session:1"][..]);
+        // An iPhone shows another, an app that quit did, and a command is
+        // no window.
+        let phone = ("app", "tailscale", "connected", &["session:2"][..]);
+        let quit = ("app", "unix", "lost", &["session:3"][..]);
+        let command = ("cli", "unix", "connected", &["session:4"][..]);
+        for told in [clients(&[mac]), clients(&[phone, quit, command, mac, mac])] {
+            assert_eq!(one(&told).as_deref(), Some("session:1"));
+        }
+        let none = ("app", "unix", "connected", &[][..]);
+        assert_eq!(one(&clients(&[none, phone, quit, command])), None);
+        assert_eq!(one(""), None);
+    }
+
+    /// Of several, the window's title says which: `<tab> - <session>`, or
+    /// the session alone.
+    #[test]
+    fn rex_s_session_of_several_is_the_one_the_title_ends_with() {
+        let named = |attached: &[&str], labels: &[&str], title: &str| {
+            let told = clients(&[("app", "unix", "connected", attached)]);
+            let sessions = sessions(labels);
+            rex::session(&told, Some(&sessions), || Some(title.into()))
+        };
+        let both = &["session:1", "session:2"][..];
+        let labels = &["woofer", "agent"][..];
+        for (title, session) in [
+            ("shell - agent", Some("session:2")),
+            ("agent", Some("session:2")),
+            ("fix - the - parser - woofer", Some("session:1")),
+            ("agent - woofer", Some("session:1")),
+            ("shell - other", None),
+            ("shell-agent", None),
+            ("shell - my agent", None),
+            ("agent - ", None),
+            ("", None),
+        ] {
+            assert_eq!(named(both, labels, title).as_deref(), session, "{title:?}");
+        }
+        // Two called the same cannot be told apart, unless one of them is
+        // in no window.
+        let twins = &["woofer", "agent", "agent"][..];
+        let all = &["session:1", "session:2", "session:3"][..];
+        assert_eq!(named(all, twins, "shell - agent"), None);
+        assert_eq!(
+            named(both, twins, "shell - agent").as_deref(),
+            Some("session:2")
+        );
+        // Nor can a session called as another's title ends.
+        assert_eq!(named(both, &["pa", "my - pa"], "shell - my - pa"), None);
+        assert_eq!(
+            named(both, &["woofer", "my - pa"], "shell - my - pa").as_deref(),
+            Some("session:2")
+        );
+        assert_eq!(named(both, &["", "agent"], "shell - "), None);
+
+        let told = clients(&[("app", "unix", "connected", both)]);
+        let title = || Some("shell - agent".into());
+        assert_eq!(rex::session(&told, None, title), None);
+        assert_eq!(rex::session(&told, Some("{}"), title), None);
+        assert_eq!(rex::session(&told, Some(&sessions(labels)), || None), None);
+    }
+
+    #[test]
+    fn rex_s_block_is_the_active_window_s_focused_one() {
+        let view = r#"{"session_id": "session:1", "active_window_id": "window:2", "windows": [
+            {"window_id": "window:1", "focused_block_id": "block:a"},
+            {"window_id": "window:2", "focused_block_id": "block:b"}]}"#;
+        assert_eq!(rex::block(view).as_deref(), Some("block:b"));
+        assert_eq!(rex::block(r#"{"windows": null}"#), None);
+        assert_eq!(rex::block(""), None);
+    }
+
+    #[test]
+    fn rex_s_block_works_where_its_program_in_front_does() {
+        for (told, folder) in [
+            (
+                r#"{"child": {"cwd": "/a"}, "foreground": {"cwd": "/b"}}"#,
+                Some("/b"),
+            ),
+            (
+                r#"{"child": {"cwd": "/a"}, "foreground": null}"#,
+                Some("/a"),
+            ),
+            (r#"{"child": {"cwd": "/a"}, "foreground": {}}"#, Some("/a")),
+            (
+                r#"{"child": {"cwd": "/a"}, "foreground": {"cwd": "b"}}"#,
+                Some("/a"),
+            ),
+            (r#"{"child": {"cwd": "a"}}"#, None),
+            (r#"{"child": {"cwd": 3}}"#, None),
+            ("{}", None),
+            ("", None),
+        ] {
+            assert_eq!(rex::cwd(told), folder.map(PathBuf::from), "{told}");
+        }
+    }
+
+    /// A Rex in `dir` with `attached` the sessions its app has, of
+    /// `woofer`, `agent` and another `agent`: `session:1` has `block:1` in
+    /// focus, whose program works in `/code/1`, and so on. Its command
+    /// keeps the arguments it was run with in `args` and its environment
+    /// in `env`. The app's executable, as what is in front with `title`.
+    fn rex_in_front(dir: &Path, attached: &[&str], title: Option<&str>) -> Front {
+        use std::os::unix::fs::PermissionsExt;
+        let clients = clients(&[("app", "unix", "connected", attached)]);
+        let sessions = sessions(&["woofer", "agent", "agent"]);
+        let mut script = format!(
+            "#!/bin/sh\ncd '{}'\necho \"$@\" >> args\nenv >> env\ncase \"$*\" in\n\
+             *'api call client.list {{\"kinds\":[\"app\"]}}') echo '{clients}';;\n\
+             *'api call session.list {{}}') echo '{sessions}';;\n",
+            dir.display()
+        );
+        for n in 1..=3 {
+            let view = json!({"active_window_id": "window:1", "windows": [
+                {"window_id": "window:1", "focused_block_id": format!("block:{n}")}]});
+            let process =
+                json!({"child": {"cwd": "/"}, "foreground": {"cwd": format!("/code/{n}")}});
+            script += &format!(
+                "*'api call session.view {{\"session_id\":\"session:{n}\"}}') echo '{view}';;\n\
+                 *'block call -b block:{n} process') echo '{process}';;\n"
+            );
+        }
+        script += "*) exec sleep 60;;\nesac\n";
+        let app = dir.join("Rex.app/Contents/MacOS/Rex");
+        let command = rex::program(&app).unwrap();
+        std::fs::create_dir_all(command.parent().unwrap()).unwrap();
+        std::fs::write(&command, script).unwrap();
+        std::fs::set_permissions(&command, std::fs::Permissions::from_mode(0o755)).unwrap();
+        Front {
+            app,
+            document: None,
+            title: title.map(String::from),
+        }
+    }
+
+    #[test]
+    fn rex_is_asked_for_the_focused_block_s_folder() {
+        let all = &["session:1", "session:2", "session:3"][..];
+        for (attached, title, found) in [
+            (&all[1..2], None, Some("/code/2")),
+            (&all[..2], Some("fix - it - agent"), Some("/code/2")),
+            (&all[..2], Some("woofer"), Some("/code/1")),
+            (&all[..2], None, None),
+            (all, Some("shell - agent"), None),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let front = rex_in_front(dir.path(), attached, title);
+            let soon = Instant::now() + Duration::from_secs(30);
+            assert_eq!(
+                folder(&front, dir.path(), &|_| true, soon),
+                found.map(PathBuf::from),
+                "{attached:?} {title:?}"
+            );
+            let args = std::fs::read_to_string(dir.path().join("args")).unwrap();
+            assert!(
+                args.lines()
+                    .all(|line| line.starts_with("--autostart=false ")),
+                "a server may be started: {args}"
+            );
+        }
+    }
+
+    /// Started from a terminal of Rex's or Herdr's, woofer has their
+    /// variables, which would point the command at that terminal or its
+    /// server. Run again with some set, as only a new process can be.
+    #[test]
+    fn rex_s_command_is_given_no_variable_of_a_terminal_s() {
+        const SET: &str = "REX_SET_BY_THIS_TEST";
+        if std::env::var_os(SET).is_none() {
+            let name = "focus::tests::rex_s_command_is_given_no_variable_of_a_terminal_s";
+            let ran = Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", name])
+                .envs(
+                    [
+                        SET,
+                        "REX_SERVER",
+                        "REX_BLOCK",
+                        "REX_SESSION",
+                        "REX_CLIENT",
+                        "HC_TERMINAL_ID",
+                        "HC_NEW",
+                    ]
+                    .map(|n| (n, "x")),
+                )
+                .output()
+                .unwrap();
+            let said = String::from_utf8_lossy(&ran.stdout);
+            assert!(ran.status.success() && said.contains("1 passed"), "{said}");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let front = rex_in_front(dir.path(), &["session:1"], None);
+        let soon = Instant::now() + Duration::from_secs(30);
+        let found = folder(&front, dir.path(), &|_| true, soon);
+        assert_eq!(found, Some(PathBuf::from("/code/1")));
+        let env = std::fs::read_to_string(dir.path().join("env")).unwrap();
+        assert!(env.contains("PATH="), "{env}");
+        for line in env.lines() {
+            assert!(
+                !line.starts_with("REX_") && !line.starts_with("HC_"),
+                "{line}"
+            );
+        }
+    }
+
+    /// Nor is a command it cannot trust to be Rex's own.
+    #[test]
+    fn a_command_that_is_not_rex_s_own_is_never_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut front = rex_in_front(dir.path(), &["session:1"], None);
+        front.document = Some(format!("file://{}", dir.path().display()));
+        let soon = Instant::now() + Duration::from_secs(30);
+        let asked = std::cell::RefCell::new(Vec::new());
+        let refuse = |path: &Path| {
+            asked.borrow_mut().push(path.to_path_buf());
+            false
+        };
+        assert_eq!(folder(&front, dir.path(), &refuse, soon), None);
+        assert_eq!(asked.take(), [rex::program(&front.app).unwrap()]);
+        assert_eq!(folder(&front, dir.path(), &signed::rex, soon), None);
+        assert!(!dir.path().join("args").exists());
+    }
+
+    /// Each app's commands are held to its own developer's signature.
+    #[test]
+    fn an_app_s_commands_are_checked_to_be_its_developer_s() {
+        let of = |app: &str| signed::of(Path::new(app));
+        let rex = of("/Applications/Rex.app/Contents/MacOS/Rex");
+        assert!(std::ptr::fn_addr_eq(rex, signed::rex as fn(&Path) -> bool));
+        let herdr = of("/Applications/Herdr.app/Contents/MacOS/Herdr");
+        assert!(std::ptr::fn_addr_eq(
+            herdr,
+            signed::herdr as fn(&Path) -> bool
+        ));
+    }
+
+    /// A Rex that does not answer is killed at the deadline.
+    #[test]
+    fn a_rex_that_does_not_answer_is_given_up_on() {
+        let dir = tempfile::tempdir().unwrap();
+        // It hangs on a session it does not know.
+        let front = rex_in_front(dir.path(), &["session:9"], None);
+        let started = Instant::now();
+        let deadline = started + Duration::from_secs(2);
+        assert_eq!(folder(&front, dir.path(), &|_| true, deadline), None);
+        assert!(started.elapsed() < Duration::from_secs(30));
     }
 }

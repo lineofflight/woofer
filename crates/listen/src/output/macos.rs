@@ -1,8 +1,8 @@
 //! macOS: unicode strings on Core Graphics keyboard events, so the layout
 //! does not matter and no modifier held down changes the words. And what
 //! Accessibility says is in front: the window, so nothing is typed into
-//! another, and the app and its window's document, for the folder a
-//! dictation is in (`crate::focus`). Accessibility also brings a window
+//! another, and the app and its window's document and title, for the folder
+//! a dictation is in (`crate::focus`). Accessibility also brings a window
 //! back to the front, for a dictation that began in it.
 
 use crate::focus::{self, Front};
@@ -83,7 +83,7 @@ impl Keyboard {
                     focus::signed::herdr(&program);
                 }
                 let app = Path::new("/Applications/Rex.app/Contents/MacOS/Rex");
-                if let Some(rex) = terminal::rex_command(app) {
+                if let Some(rex) = focus::rex::program(app) {
                     focus::signed::rex(&rex);
                 }
             })?;
@@ -347,27 +347,33 @@ pub(crate) fn executable(pid: i32) -> Option<PathBuf> {
     Some(PathBuf::from(OsString::from_vec(buffer)))
 }
 
-/// The document `window` names, a `file:` URL, if it names one.
-fn document(window: &CFType) -> Option<String> {
+/// The text `window` has as its attribute `name`, if it has one:
+/// `AXDocument`, a `file:` URL, or `AXTitle`.
+fn text(window: &CFType, name: &'static str) -> Option<String> {
     // SAFETY: `window` is a valid element.
-    let document = unsafe { attribute(window.as_CFTypeRef(), "AXDocument") }?;
-    Some(document.downcast::<CFString>()?.to_string())
+    let text = unsafe { attribute(window.as_CFTypeRef(), name) }?;
+    Some(text.downcast::<CFString>()?.to_string())
 }
 
-/// The app in front and the document its focused window names; `None` when
+/// Process `pid`'s app, with `window` the one of its windows meant.
+fn front(pid: i32, window: Option<&CFType>) -> Option<Front> {
+    Some(Front {
+        app: executable(pid)?,
+        document: window.and_then(|window| text(window, "AXDocument")),
+        title: window.and_then(|window| text(window, "AXTitle")),
+    })
+}
+
+/// The app in front and what its focused window names; `None` when
 /// Accessibility cannot say.
 fn front_app() -> Option<Front> {
     let (app, pid) = focused_app()?;
     // SAFETY: `app` is a valid element.
     let window = unsafe { attribute(app.as_CFTypeRef(), "AXFocusedWindow") };
-    Some(Front {
-        app: executable(pid)?,
-        document: window.as_ref().and_then(document),
-    })
+    front(pid, window.as_ref())
 }
 
-/// The app of window `id` and the document that window names, in front or
-/// not.
+/// The app of window `id` and what that window names, in front or not.
 fn app_of(id: i64) -> Option<Front> {
     let (pid, hash) = parts(id);
     let windows = app(pid).and_then(|app| windows(&app));
@@ -375,10 +381,7 @@ fn app_of(id: i64) -> Option<Front> {
         .into_iter()
         .flatten()
         .find(|window| is(window, hash));
-    Some(Front {
-        app: executable(pid)?,
-        document: window.as_ref().and_then(document),
-    })
+    front(pid, window.as_ref())
 }
 
 /// The folder what `front` tells works in (`focus::folder`). Off this
@@ -388,7 +391,9 @@ fn folder(front: impl FnOnce() -> Option<Front> + Send + 'static) -> Option<Path
     let deadline = Instant::now() + focus::BUDGET;
     focus::within(focus::BUDGET, move || {
         let home = common::paths::home();
-        focus::folder(&front()?, &home, &focus::signed::herdr, deadline)
+        let front = front()?;
+        let trusted = focus::signed::of(&front.app);
+        focus::folder(&front, &home, &trusted, deadline)
     })
 }
 
@@ -455,12 +460,11 @@ impl super::Output for Keyboard {
     fn terminal(&self, window: i64, live: bool) -> Option<Box<dyn Terminal>> {
         let program = executable(parts(window).0)?;
         let app = App::of(&program, live)?;
-        let trusted = match app {
-            App::Herdr => focus::signed::herdr,
-            App::Rex => focus::signed::rex,
-        };
+        let trusted = focus::signed::of(&program);
+        // Read off this thread, as in `folder`.
+        let title = move || app_of(window)?.title;
         let home = common::paths::home();
-        Some(terminal::focused(app, program, home, trusted))
+        Some(terminal::focused(app, program, home, title, trusted))
     }
 
     fn secure(&self) -> bool {

@@ -13,11 +13,11 @@
 //! the app's own are run, as `focus` says, and the words go to them as
 //! input, never as arguments, which a list of processes shows.
 
-use crate::focus::{herdr, run};
+use crate::focus::{command, herdr, rex, run};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
@@ -41,16 +41,6 @@ const HELD: Duration = Duration::from_secs(90);
 const TYPE: Duration = deadline(2);
 /// Between the text and Return, so the program takes them apart.
 const PAUSE: Duration = Duration::from_millis(30);
-
-/// Set where woofer was started from a terminal of theirs, these would
-/// have a command act for that terminal, or on it.
-const INHERITED: [&str; 5] = [
-    "HC_TERMINAL_ID",
-    "REX_BLOCK",
-    "REX_SESSION",
-    "REX_CLIENT",
-    "REX_SERVER",
-];
 
 /// What came of sending words to a terminal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,7 +75,7 @@ impl App {
     /// The one `program`, an app's executable, is of, if it takes the
     /// words of a dictation, a turn of live mode if `live`.
     pub fn of(program: &Path, live: bool) -> Option<App> {
-        if rex(program) {
+        if rex::is(program) {
             Some(App::Rex)
         } else {
             (live && herdr::is(program)).then_some(App::Herdr)
@@ -97,15 +87,23 @@ impl App {
 pub type Trusted = fn(&Path) -> bool;
 
 /// The terminal with focus now in `app`, whose executable is `program`,
-/// with `home` the user's home directory, where Herdr's core is. Found on
-/// a thread of its own: this does not wait.
-pub fn focused(app: App, program: PathBuf, home: PathBuf, trusted: Trusted) -> Box<dyn Terminal> {
+/// with `home` the user's home directory, where Herdr's core is, and
+/// `title` what reads the window's title, which tells Rex's sessions apart.
+/// Found on a thread of its own, `title` read there too: this does not
+/// wait.
+pub fn focused(
+    app: App,
+    program: PathBuf,
+    home: PathBuf,
+    title: impl FnOnce() -> Option<String> + Send + 'static,
+    trusted: Trusted,
+) -> Box<dyn Terminal> {
     let until = Instant::now() + FIND;
     let (tell, found) = channel();
     std::thread::spawn(move || {
         let _ = tell.send(match app {
             App::Herdr => find_herdr(&program, &home, trusted, until),
-            App::Rex => find_rex(&program, trusted, until),
+            App::Rex => rex::focused(&program, title, &trusted, until),
         });
     });
     Box::new(Focused {
@@ -155,15 +153,6 @@ impl Terminal for Focused {
 /// control characters are keys too.
 fn line(text: &str) -> String {
     text.replace(|c: char| c.is_control(), " ")
-}
-
-/// `program`, to be run as if from no terminal.
-pub fn command(program: &Path) -> Command {
-    let mut command = Command::new(program);
-    for name in INHERITED {
-        command.env_remove(name);
-    }
-    command
 }
 
 /// Herdr's core and the terminal with focus in its window.
@@ -253,80 +242,11 @@ fn talk(mut stdin: impl Write, answers: &Receiver<String>, terminal: &str, text:
     }
 }
 
-/// Whether `app`, an executable, is Rex's: `Rex` in `Rex.app`.
-fn rex(app: &Path) -> bool {
-    app.file_name().is_some_and(|name| name == "Rex")
-        && app.components().any(|part| part.as_os_str() == "Rex.app")
-}
-
-/// Rex's command, in the bundle `app`, its executable, is in.
-pub fn rex_command(app: &Path) -> Option<PathBuf> {
-    let contents = app.parent()?.parent()?;
-    Some(contents.join("Helpers/Rex Server.rex/Contents/MacOS/rex"))
-}
-
-/// Rex's command and the block with focus in the app's window.
-fn find_rex(app: &Path, trusted: Trusted, until: Instant) -> Option<(PathBuf, String)> {
-    let rex = rex_command(app)?;
-    if !trusted(&rex) {
-        return None;
-    }
-    let call = |method: &str, args: Value| {
-        let args = args.to_string();
-        run(rex_told(&rex, &["api", "call", method, &args]).stdin(Stdio::null()))?.finish(until)
-    };
-    let session = session(&call("client.list", json!({"kinds": ["app"]}))?)?;
-    let block = block(&call("session.view", json!({ "session_id": session }))?)?;
-    Some((rex, block))
-}
-
-/// Rex's command with `args`, for the server that runs: none is started.
-fn rex_told(rex: &Path, args: &[&str]) -> Command {
-    let mut command = command(rex);
-    command.arg("--autostart=false").args(args);
-    command
-}
-
-/// The session Rex's app shows, as `client.list` tells: the one those on
-/// this machine are attached to, if it is the only one. Nothing says which
-/// of several is in the window.
-fn session(clients: &str) -> Option<String> {
-    let clients: Value = serde_json::from_str(clients).ok()?;
-    let mut sessions: Vec<&str> = clients["clients"]
-        .as_array()?
-        .iter()
-        .filter(|client| {
-            client["info"]["kind"] == "app"
-                && client["principal"]["transport"] == "unix"
-                && client["connection_state"] != "lost"
-        })
-        .filter_map(|client| client["session_ids"].as_array())
-        .flatten()
-        .filter_map(Value::as_str)
-        .collect();
-    sessions.sort_unstable();
-    sessions.dedup();
-    match sessions[..] {
-        [session] => Some(session.to_string()),
-        _ => None,
-    }
-}
-
-/// The block that typing goes to in a session, as `session.view` tells it.
-fn block(view: &str) -> Option<String> {
-    let view: Value = serde_json::from_str(view).ok()?;
-    let active = view["active_window_id"].as_str()?;
-    let window = view["windows"]
-        .as_array()?
-        .iter()
-        .find(|window| window["window_id"] == active)?;
-    window["focused_block_id"].as_str().map(String::from)
-}
-
 /// Has Rex type `text` in `block`, after `erase` presses of Backspace, and
 /// then press Return if `enter`.
-fn send_rex(rex: &Path, block: &str, erase: usize, text: &str, enter: bool) -> Sent {
-    let Some(mut typing) = run(rex_told(rex, &["send", "-b", block]).stdin(Stdio::piped())) else {
+fn send_rex(program: &Path, block: &str, erase: usize, text: &str, enter: bool) -> Sent {
+    let Some(mut typing) = run(rex::told(program, &["send", "-b", block]).stdin(Stdio::piped()))
+    else {
         return Sent::No;
     };
     let given = typing.give(&("\u{7f}".repeat(erase) + text));
@@ -345,7 +265,7 @@ fn send_rex(rex: &Path, block: &str, erase: usize, text: &str, enter: bool) -> S
         return Sent::Yes;
     }
     std::thread::sleep(PAUSE);
-    let pressed = run(rex_told(rex, &["send-key", "-b", block, "enter"]).stdin(Stdio::null()))
+    let pressed = run(rex::told(program, &["send-key", "-b", block, "enter"]).stdin(Stdio::null()))
         .and_then(|key| key.succeeded(Instant::now() + TYPE));
     if pressed.is_none() {
         tracing::info!("Rex typed them, and did not press Return");
@@ -373,45 +293,6 @@ mod tests {
         ] {
             assert_eq!(App::of(Path::new(other), true), None, "{other}");
         }
-    }
-
-    /// Only a session the apps on this machine show alone is sure to be
-    /// the one in their window.
-    #[test]
-    fn rex_s_session_is_the_one_its_app_shows() {
-        let app = |transport: &str, state: &str, sessions: &[&str]| {
-            json!({
-                "info": {"kind": "app"},
-                "principal": {"transport": transport},
-                "connection_state": state,
-                "session_ids": sessions,
-            })
-        };
-        let one = |clients: Vec<Value>| session(&json!({ "clients": clients }).to_string());
-        let mac = app("unix", "connected", &["session:1"]);
-        assert_eq!(one(vec![mac.clone()]).as_deref(), Some("session:1"));
-        // An iPhone shows another, and an app that quit did.
-        let phone = app("tailscale", "connected", &["session:2"]);
-        let quit = app("unix", "lost", &["session:3"]);
-        assert_eq!(
-            one(vec![phone, quit, mac.clone(), mac.clone()]).as_deref(),
-            Some("session:1")
-        );
-        let both = app("unix", "connected", &["session:1", "session:2"]);
-        assert_eq!(one(vec![both]), None);
-        assert_eq!(one(vec![mac, app("unix", "", &["session:2"])]), None);
-        assert_eq!(one(vec![app("unix", "connected", &[])]), None);
-        let command = json!({"info": {"kind": "cli"}, "principal": {"transport": "unix"},
-            "session_ids": ["session:1"]});
-        assert_eq!(one(vec![command]), None);
-        assert_eq!(session(""), None);
-    }
-
-    #[test]
-    fn rex_s_block_is_the_active_window_s_focused_one() {
-        assert_eq!(block(VIEW).as_deref(), Some("block:b"));
-        assert_eq!(block(r#"{"windows": null}"#), None);
-        assert_eq!(block(""), None);
     }
 
     #[test]
@@ -477,12 +358,23 @@ mod tests {
             /// A Rex whose focused block is `block:b`, and whose command
             /// does `send` and `key` as told to send text and a key.
             fn rex(&self, send: &str, key: &str) -> PathBuf {
-                let clients = r#"{"clients": [{"info": {"kind": "app"},
-                    "principal": {"transport": "unix"}, "session_ids": ["session:1"]}]}"#;
+                self.rex_with(r#"["session:1"]"#, send, key)
+            }
+
+            /// As `rex`, with `attached` the sessions its app has, of
+            /// `woofer`, whose view alone it tells, and `agent`.
+            fn rex_with(&self, attached: &str, send: &str, key: &str) -> PathBuf {
+                let clients = format!(
+                    r#"{{"clients": [{{"info": {{"kind": "app"}},
+                    "principal": {{"transport": "unix"}}, "session_ids": {attached}}}]}}"#
+                );
+                let sessions = r#"{"sessions": [{"session_id": "session:1", "label": "woofer"},
+                    {"session_id": "session:2", "label": "agent"}]}"#;
                 self.script(
                     "Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex",
                     &format!(
                         "case \"$*\" in\n*client.list*) echo '{clients}';;\n\
+                         *session.list*) echo '{sessions}';;\n\
                          *session.view*session:1*) echo '{VIEW}';;\n\
                          *send-key*) {key};;\n*send*) {send};;\nesac"
                     ),
@@ -491,8 +383,22 @@ mod tests {
             }
 
             fn send(&self, program: PathBuf, erase: usize, text: &str, enter: bool) -> Sent {
+                self.send_titled(program, None, erase, text, enter)
+            }
+
+            /// As `send`, to a window with `title`.
+            fn send_titled(
+                &self,
+                program: PathBuf,
+                title: Option<&str>,
+                erase: usize,
+                text: &str,
+                enter: bool,
+            ) -> Sent {
                 let app = App::of(&program, true).expect("no such app");
-                focused(app, program, self.0.path().into(), |_| true).send(erase, text, enter)
+                let title = title.map(String::from);
+                focused(app, program, self.0.path().into(), || title, |_| true)
+                    .send(erase, text, enter)
             }
         }
 
@@ -569,7 +475,7 @@ mod tests {
             let apps = Apps::new();
             for program in [apps.herdr(OK), apps.rex("cat >> input", ":")] {
                 let app = App::of(&program, true).unwrap();
-                let terminal = focused(app, program, apps.0.path().into(), |_| false);
+                let terminal = focused(app, program, apps.0.path().into(), || None, |_| false);
                 assert_eq!(terminal.send(0, "Hi.", true), Sent::No);
             }
             assert_eq!(apps.kept("args"), "");
@@ -593,6 +499,21 @@ mod tests {
                 let local = args.matches("--autostart=false").count();
                 assert_eq!(commands, local, "a server may be started: {args}");
             }
+        }
+
+        /// With several sessions attached, the window's title says which
+        /// is in it; where it does not, nothing is sent.
+        #[test]
+        fn rex_types_in_the_session_its_window_s_title_names() {
+            let apps = Apps::new();
+            let rex = apps.rex_with(r#"["session:2", "session:1"]"#, "cat >> input", ":");
+            let send = |title| apps.send_titled(rex.clone(), title, 0, "Hi. ", false);
+            assert_eq!(send(None), Sent::No);
+            assert_eq!(send(Some("shell - other")), Sent::No);
+            assert_eq!(apps.kept("input"), "");
+            assert_eq!(send(Some("shell - woofer")), Sent::Yes);
+            assert_eq!(apps.kept("input"), "Hi. ");
+            assert!(apps.kept("args").contains("send -b block:b"));
         }
 
         /// A dictation joined to the one before it takes its full stop
