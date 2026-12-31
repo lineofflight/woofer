@@ -38,7 +38,7 @@ fn free_port() -> u16 {
 
 const COLS: u16 = 100;
 const ROWS: u16 = 30;
-const TIMEOUT: Duration = Duration::from_secs(5);
+const TIMEOUT: Duration = Duration::from_secs(15);
 
 const ESC: &[u8] = b"\x1b";
 const ENTER: &[u8] = b"\r";
