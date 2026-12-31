@@ -29,7 +29,7 @@ woofer is a Rust workspace, GPLv3-licensed, macOS only for now, that builds one 
 
 - Match the code around you: short doc comments on public items that say why, and terse names.
 - Write the name as woofer, lower case, except in the menu bar app, which writes Woofer. The parts are say and listen in the code; users see them as speech and dictation. "A dictation" is one spoken stretch.
-- CHANGELOG.md keeps one entry, "First release.", under Unreleased until 0.1.0 ships.
+- CHANGELOG.md has a `## <version>` section per release, newest first.
 - Public docs are casual but neutral, in short paragraphs, with real commands and output, digits for numbers, American spelling, no em dashes and no hype.
 - Markdown isn't hard-wrapped: one line per paragraph or list item; editors wrap it.
 
