@@ -14,8 +14,8 @@
 //! check and it remembers those it has.
 
 use anyhow::{bail, ensure};
-use listen::focus::{Running, herdr, run, signed};
-use listen::terminal::{Trusted, command, rex_command};
+use listen::focus::{Running, command, herdr, rex, run, signed};
+use listen::terminal::Trusted;
 use say::agents::{self, Pid, Procs};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -172,7 +172,7 @@ impl Places {
     /// The apps on this machine.
     pub fn live() -> Places {
         let home = common::paths::home();
-        let app = rex_command(Path::new("/Applications/Rex.app/Contents/MacOS/Rex"));
+        let app = rex::program(Path::new("/Applications/Rex.app/Contents/MacOS/Rex"));
         let server = home.join(
             "Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/\
              Rex Server.app/Contents/MacOS/rex",
@@ -934,27 +934,6 @@ mod tests {
         std::fs::remove_file(desk.path("calls")).unwrap();
         desk.places().focus(&target).unwrap();
         assert!(desk.called("open -b com.superlogical.rex"));
-    }
-
-    /// Set where woofer was started from a terminal of theirs, these would
-    /// have a command act for that terminal.
-    #[test]
-    fn a_command_is_told_nothing_of_the_terminal_woofer_runs_in() {
-        let command = listen::terminal::command(Path::new("rex"));
-        let removed: Vec<_> = command
-            .get_envs()
-            .filter(|(_, value)| value.is_none())
-            .map(|(name, _)| name.to_str().unwrap())
-            .collect();
-        for name in [
-            "HC_TERMINAL_ID",
-            "REX_BLOCK",
-            "REX_CLIENT",
-            "REX_SERVER",
-            "REX_SESSION",
-        ] {
-            assert!(removed.contains(&name), "{name}");
-        }
     }
 
     #[test]

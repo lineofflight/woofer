@@ -7,18 +7,13 @@
 //! With an app's executable after the count, it asks as if that app were
 //! in front, which needs no Accessibility: `... -- 10
 //! /Applications/Herdr.app/Contents/MacOS/Herdr` asks Herdr for its
-//! focused terminal's folder.
+//! focused terminal's folder. Rex asked so has no window title to go by,
+//! and tells one only with a single session attached.
 
 use listen::focus::{self, Front};
 use listen::output;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
-
-/// Whether a program may be run: Herdr's own, by its signature, as
-/// dictation checks it.
-fn trusted(program: &std::path::Path) -> bool {
-    focus::signed::herdr(program)
-}
 
 fn main() -> anyhow::Result<()> {
     let mut args = std::env::args().skip(1);
@@ -38,9 +33,11 @@ fn main() -> anyhow::Result<()> {
                 let front = Front {
                     app,
                     document: None,
+                    title: None,
                 };
                 let home = common::paths::home();
                 let deadline = started + focus::BUDGET;
+                let trusted = focus::signed::of(&front.app);
                 focus::folder(&front, &home, &trusted, deadline)
             }),
             None => keyboard.folder(),
