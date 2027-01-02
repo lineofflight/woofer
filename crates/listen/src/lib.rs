@@ -23,6 +23,7 @@ pub mod pauses;
 pub mod project;
 pub mod secure;
 pub mod session;
+pub mod silero;
 pub mod smart_turn;
 pub mod tail;
 pub mod terminal;

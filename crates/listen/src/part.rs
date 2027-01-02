@@ -11,7 +11,8 @@ use crate::keys::{self, KeyEvent, Listener};
 use crate::learn::{self, Learner};
 use crate::output::{self, Capture, Output};
 use crate::secure::{Secure, Watch};
-use crate::session::{Event, Files, Hush, Refusal, Session, Status, Voice};
+use crate::session::{Event, Files, Hush, Refusal, Session, Status, Vet, Voice};
+use crate::silero::Silero;
 use anyhow::{Context, Result, anyhow, bail};
 use common::Changed;
 use common::Feeds;
@@ -73,6 +74,29 @@ fn voice(models: &Path) -> Option<Voice> {
                 None
             }
         }
+    }))
+}
+
+/// Silero, where its weights are in `models`: what is loud enough to start
+/// a turn of live mode does only if there is a voice in it.
+fn vet(models: &Path) -> Option<Vet> {
+    let silero = match Silero::load(models) {
+        Ok(silero) => silero,
+        Err(e) => {
+            tracing::info!("Silero VAD not loaded, so live mode goes by loudness alone: {e:#}");
+            return None;
+        }
+    };
+    tracing::info!("Silero VAD ready");
+    Some(Box::new(move |audio| {
+        let asked = Instant::now();
+        let voice = silero.voice(audio);
+        tracing::debug!(
+            "Silero VAD heard {} in {} ms",
+            if voice { "a voice" } else { "no voice" },
+            asked.elapsed().as_millis()
+        );
+        voice
     }))
 }
 
@@ -160,7 +184,8 @@ impl Listen {
             changed,
             (feeds.words, feeds.spoken),
             learn::system(),
-            (voice(models), vad),
+            (voice(models), vet(models)),
+            vad,
         )
     }
 
@@ -192,13 +217,15 @@ impl Listen {
             changed,
             (words, Spoken::default()),
             learner,
-            (None, || None),
+            (None, None),
+            || None,
         )
     }
 
     /// As `on_with`, a tapped dictation's voice judged by `voice`, say
-    /// both held and asked whether it speaks, and live mode hearing you
-    /// over it with `vad`.
+    /// both held and asked whether it speaks, live mode's turns started
+    /// only by what `vet` tells is a voice, and live mode hearing you over
+    /// say with `vad`.
     #[allow(clippy::too_many_arguments)]
     fn start(
         config: Config,
@@ -214,7 +241,8 @@ impl Listen {
         changed: Changed,
         (words, spoken): (Words, Spoken),
         learner: Option<Learner>,
-        (voice, vad): (Option<Voice>, fn() -> Option<crate::audio::vad::Voice>),
+        (voice, vet): (Option<Voice>, Option<Vet>),
+        vad: fn() -> Option<crate::audio::vad::Voice>,
     ) -> Result<Listen> {
         let status = Arc::new(Mutex::new(Status {
             engine: engine.name().to_string(),
@@ -265,6 +293,9 @@ impl Listen {
         }
         if let Some(voice) = voice {
             session = session.judging(voice);
+        }
+        if let Some(vet) = vet {
+            session = session.vetting(vet);
         }
         // Joined to the last only where every key and click that may move
         // the cursor is seen.
@@ -448,6 +479,7 @@ fn message(panic: &(dyn Any + Send)) -> &str {
 mod tests {
     use super::*;
     use crate::session::tests::{Deaf, Script, Silence, Typed, within_10s};
+    use crate::silero;
     use crate::trigger::HOLD;
 
     /// listen on `engine`, typing into `typed`, its files in `dir`, with
@@ -492,6 +524,18 @@ mod tests {
         fn finish(&mut self) -> Result<String> {
             Ok(String::new())
         }
+    }
+
+    /// Without Silero's weights, or with them broken, loudness alone
+    /// starts a turn.
+    #[test]
+    fn nothing_is_vetted_without_silero() {
+        let models = tempfile::tempdir().unwrap();
+        assert!(vet(models.path()).is_none());
+        let path = models.path().join(silero::DIR).join(silero::MODEL);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, b"broken").unwrap();
+        assert!(vet(models.path()).is_none());
     }
 
     #[test]
