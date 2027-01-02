@@ -116,7 +116,7 @@ pub async fn start() -> anyhow::Result<()> {
 }
 
 /// Turns listen on in the daemon, starting the daemon first if it does
-/// not answer. listen's model is fetched first, in the foreground, so the
+/// not answer. listen's models are fetched first, in the foreground, so the
 /// first start is not a silent download in the background. Then, in a
 /// terminal, walks through the grants listen waits for; from a script,
 /// fails saying which it waits for; else waits for listen to come on.

@@ -1,7 +1,8 @@
 //! The read-only half of the screen: what is running and where things are.
 
-use crate::{engine, vocabulary::Vocabulary};
+use crate::vocabulary::Vocabulary;
 use common::paths;
+use std::path::Path;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Status {
@@ -15,15 +16,22 @@ pub struct Status {
 }
 
 /// What listen hears with, by name, and whether it is whole: the one
-/// model, which hears a dictation again too.
+/// model, which hears a dictation again too, and Smart Turn, which hears
+/// when a turn has ended.
 pub fn models() -> Vec<(&'static str, bool)> {
-    let (sub, marker) = engine::model();
-    let whole = paths::cache_dir().join(sub).join(marker).exists();
-    vec![("Parakeet Ultra", whole)]
+    models_in(&paths::cache_dir())
 }
 
-/// Where listen's files are, and whether the model is whole. What the daemon reports of listen is the binary's to ask, on
-/// its own socket: `daemon` is left `None`.
+fn models_in(models: &Path) -> Vec<(&'static str, bool)> {
+    vec![
+        ("Parakeet Ultra", crate::models::present(models)),
+        ("Smart Turn", crate::models::smart_turn_present(models)),
+    ]
+}
+
+/// Where listen's files are, and whether the models are whole. What the
+/// daemon reports of listen is the binary's to ask, on its own socket:
+/// `daemon` is left `None`.
 pub fn gather() -> Status {
     let daemon = None;
     let vocabulary_file = paths::vocabulary_file();
@@ -37,5 +45,30 @@ pub fn gather() -> Status {
         vocabulary_file: vocabulary_file.display().to_string(),
         terms: terms.len(),
         models: models(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_model_is_listed_by_whether_it_is_whole() {
+        let models = tempfile::tempdir().unwrap();
+        assert_eq!(
+            models_in(models.path()),
+            [("Parakeet Ultra", false), ("Smart Turn", false)]
+        );
+        let pin = crate::models::smart_turn();
+        let marker = models
+            .path()
+            .join(pin.dir)
+            .join(pin.files.last().unwrap().0);
+        std::fs::create_dir_all(marker.parent().unwrap()).unwrap();
+        std::fs::write(marker, b"whole").unwrap();
+        assert_eq!(
+            models_in(models.path()),
+            [("Parakeet Ultra", false), ("Smart Turn", true)]
+        );
     }
 }

@@ -44,7 +44,7 @@ cask "woofer" do
       open -a Woofer
     For dictation, turn it on in Settings, on the You tab, or run this,
     which also walks you through the Microphone and Accessibility. The
-    first time, it downloads Parakeet, about 630 MB:
+    first time, it downloads Parakeet and Smart Turn, about 660 MB:
       woofer dictation on
   EOS
 end

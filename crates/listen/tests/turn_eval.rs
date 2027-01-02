@@ -95,7 +95,7 @@ fn each<M, T: Send>(
 
 fn smart_turn() -> SmartTurn {
     let models = std::env::var_os("SMART_TURN_MODELS").map_or_else(paths::cache_dir, PathBuf::from);
-    SmartTurn::load(&models).expect("Smart Turn: run scripts/smart-turn.sh")
+    SmartTurn::load(&models).expect("Smart Turn")
 }
 
 fn percent(n: usize, of: usize) -> f64 {

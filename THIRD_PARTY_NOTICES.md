@@ -7,6 +7,7 @@ they're needed.
 [CC BY 4.0]: https://creativecommons.org/licenses/by/4.0/
 [CC0]: https://creativecommons.org/publicdomain/zero/1.0/
 [Apache-2.0]: https://www.apache.org/licenses/LICENSE-2.0
+[BSD-2-Clause]: https://opensource.org/license/bsd-2-clause
 [MIT]: https://opensource.org/license/mit
 [VCTK]: https://datashare.ed.ac.uk/handle/10283/3443
 
@@ -16,6 +17,7 @@ they're needed.
  - [Pocket TTS with voice cloning](https://huggingface.co/kyutai/pocket-tts) by Kyutai ([CC BY 4.0]), its encoder only
  - [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) by NVIDIA ([CC BY 4.0]), in [Core ML](https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml)
  - [Parakeet Ultra](https://huggingface.co/moondream/parakeet-ultra) by Moondream ([CC BY 4.0]), a post-trained Parakeet TDT 0.6B v3, in [Core ML](https://huggingface.co/FluidInference/parakeet-ultra-coreml)
+ - [Smart Turn v3.2](https://huggingface.co/pipecat-ai/smart-turn-v3) by Pipecat ([BSD-2-Clause]), converted to [Core ML](https://huggingface.co/lineofflight/smart-turn-v3-coreml)
 
 ## Voices
 

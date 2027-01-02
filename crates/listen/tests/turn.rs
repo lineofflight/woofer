@@ -2,8 +2,8 @@
 //! Parakeet Ultra, as a tapped dictation hears it, over the room, and
 //! left for the pause after it to end it (`listen::turn`), by the words
 //! alone and with Smart Turn hearing the voice. Needs the Core ML models,
-//! Smart Turn's from `scripts/smart-turn.sh`, so ignored: `cargo test
-//! --release -p listen --test turn -- --ignored --nocapture
+//! Smart Turn's among them (`woofer models dictation --fetch`), so ignored:
+//! `cargo test --release -p listen --test turn -- --ignored --nocapture
 //! --test-threads=1`.
 //!
 //! The recordings are a macOS voice's, cut between two words for a pause
@@ -73,9 +73,9 @@ fn load() -> Ears {
     let started = Instant::now();
     // Kept to be heard again as each ends.
     let engine = Pauses::new(Box::new(ultra::load(&paths::cache_dir(), true).unwrap()));
-    // `scripts/smart-turn.sh` puts it with the others, or where this says.
+    // With the others, or where this says.
     let models = std::env::var_os("SMART_TURN_MODELS").map_or_else(paths::cache_dir, PathBuf::from);
-    let voice = SmartTurn::load(&models).expect("Smart Turn: run scripts/smart-turn.sh");
+    let voice = SmartTurn::load(&models).expect("Smart Turn");
     println!("loaded in {:.2} s", started.elapsed().as_secs_f32());
     Ears { engine, voice }
 }

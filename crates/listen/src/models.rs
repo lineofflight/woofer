@@ -3,11 +3,14 @@
 //! `.part` name first, so an interrupted one is never taken for whole, and
 //! takes its own name only once it matches its pin.
 
-use crate::engine;
+use crate::{engine, smart_turn};
 use anyhow::{Context, Result};
 use std::io::IsTerminal;
 use std::path::Path;
 use std::process::Command;
+
+/// Where the models are.
+const HUB: &str = "https://huggingface.co";
 
 /// A model as pinned: its repository, the revision its files were hashed
 /// at, the directory it goes in under the models directory, and each
@@ -52,10 +55,31 @@ const ULTRA: Pin = Pin {
     ],
 };
 
+/// Smart Turn v3.2, Pipecat's turn model, converted for Core ML by
+/// `scripts/smart-turn.sh`: it hears whether a turn has ended. Its weights
+/// come last.
+#[rustfmt::skip]
+const SMART_TURN: Pin = Pin {
+    repo: "lineofflight/smart-turn-v3-coreml",
+    revision: "24957723f1cb444d9b15e760f27ab291330a4515",
+    dir: smart_turn::DIR,
+    files: &[
+        ("SmartTurn.mlmodelc/analytics/coremldata.bin", "6e307f00e3785a3598db87885ae311fc606139052b87a165cf07b560203fbb2f", 243),
+        ("SmartTurn.mlmodelc/coremldata.bin", "5455b38f1ebfe603bb93fd205e8e8c03fe4272da0867ddd8786a16161fcd3219", 457),
+        ("SmartTurn.mlmodelc/model.mil", "008fd897a2e05f01af02b18471b5663bfbab5fd5934ad17d73483799a29ca69e", 56_530),
+        ("SmartTurn.mlmodelc/weights/weight.bin", "ca6423c1f37306dd36684b83404abee95bc04b8e9c5b8b92434da915c70b247d", 32_008_128),
+    ],
+};
+
 /// The model listen hears with: Parakeet Ultra, which hears every
 /// language, and a dictation again too.
 pub fn pin() -> &'static Pin {
     &ULTRA
+}
+
+/// Smart Turn, which hears from the voice when a turn has ended.
+pub fn smart_turn() -> &'static Pin {
+    &SMART_TURN
 }
 
 /// Whether `pin` is whole in `models`: its last file is there.
@@ -65,24 +89,44 @@ fn whole(models: &Path, pin: &Pin) -> bool {
         .is_some_and(|last| models.join(pin.dir).join(last.0).exists())
 }
 
-/// Whether the model is whole in `models`.
+/// Whether the model is whole in `models`; listen runs without Smart
+/// Turn.
 pub fn present(models: &Path) -> bool {
     whole(models, pin())
 }
 
-/// Fetch the model unless it is already whole: listen can't run without
-/// it.
+/// Whether Smart Turn is whole in `models`.
+pub fn smart_turn_present(models: &Path) -> bool {
+    whole(models, smart_turn())
+}
+
+/// Fetch the model and Smart Turn unless they are already whole. listen
+/// can't run without the model; without Smart Turn it can, so failing to
+/// fetch that is only warned of.
 pub fn ensure(models: &Path) -> Result<()> {
-    let pin = pin();
-    if whole(models, pin) {
+    ensure_from(HUB, models, pin(), smart_turn())
+}
+
+fn ensure_from(hub: &str, models: &Path, ear: &Pin, turn: &Pin) -> Result<()> {
+    let bytes = missing(models, &[ear, turn]);
+    if bytes == 0 {
         return Ok(());
     }
-    let bytes = pin.files.iter().map(|f| f.2).sum();
     println!(
-        "fetching dictation's model first, once: about {}",
+        "fetching dictation's models first, once: about {}",
         about(bytes)
     );
-    fetch_pin(models, pin)
+    if !whole(models, ear) {
+        fetch_pin(hub, models, ear)?;
+    }
+    fetch_turn(hub, models, turn);
+    Ok(())
+}
+
+/// How many bytes of `pins` are to be fetched into `models`.
+fn missing(models: &Path, pins: &[&Pin]) -> u64 {
+    let gone = pins.iter().filter(|pin| !whole(models, pin));
+    gone.flat_map(|pin| pin.files).map(|f| f.2).sum()
 }
 
 /// `bytes` as a person would round them: to the nearest 10 MB.
@@ -91,27 +135,47 @@ fn about(bytes: u64) -> String {
     format!("{} MB", tens as u64 * 10)
 }
 
-/// Fetch whatever is missing of the model into `models`.
+/// Fetch whatever is missing of the model into `models`, and Smart Turn,
+/// warning if that can't be fetched, as `ensure` does.
 pub fn fetch(models: &Path) -> Result<()> {
-    fetch_pin(models, pin())
+    fetch_from(HUB, models, pin(), smart_turn())
 }
 
-/// Fetch whatever is missing of `pin` into `models`.
-fn fetch_pin(models: &Path, pin: &Pin) -> Result<()> {
+fn fetch_from(hub: &str, models: &Path, ear: &Pin, turn: &Pin) -> Result<()> {
+    fetch_pin(hub, models, ear)?;
+    fetch_turn(hub, models, turn);
+    Ok(())
+}
+
+/// Fetch Smart Turn unless it is already whole. Without it a pause and
+/// the words alone end a turn, so failing is no error.
+fn fetch_turn(hub: &str, models: &Path, turn: &Pin) {
+    if whole(models, turn) {
+        return;
+    }
+    if let Err(e) = fetch_pin(hub, models, turn) {
+        tracing::warn!("Smart Turn not fetched, so dictation goes on without it: {e:#}");
+    }
+}
+
+/// Fetch whatever is missing of `pin` into `models`, saying where it is
+/// if anything was.
+fn fetch_pin(hub: &str, models: &Path, pin: &Pin) -> Result<()> {
     let dir = models.join(pin.dir);
+    let mut fetched = false;
     for &(file, sha256, bytes) in pin.files {
         let out = dir.join(file);
         if out.metadata().is_ok_and(|m| m.len() > 0) {
             continue;
         }
         println!("fetching {file}");
-        let url = format!(
-            "https://huggingface.co/{}/resolve/{}/{file}",
-            pin.repo, pin.revision
-        );
+        let url = format!("{hub}/{}/resolve/{}/{file}", pin.repo, pin.revision);
         download(&url, &out, sha256, bytes)?;
+        fetched = true;
     }
-    println!("the model is in {}", dir.display());
+    if fetched {
+        println!("the model is in {}", dir.display());
+    }
     Ok(())
 }
 
@@ -135,7 +199,10 @@ fn download(url: &str, out: &Path, sha256: &str, bytes: u64) -> Result<()> {
         "-sS"
     };
     let status = Command::new("curl")
-        .args(["-fL", "--retry", "3", progress, "-o"])
+        .args(["-fL", "--retry", "3", progress])
+        // A network that doesn't answer, or stalls, can't hold dictation up
+        // for Smart Turn.
+        .args(["--connect-timeout", "10", "--speed-time", "30", "-o"])
         .arg(&part)
         .arg(url)
         .status()
@@ -158,12 +225,13 @@ mod tests {
 
     #[test]
     fn every_file_is_pinned_by_its_sha256_and_size() {
-        let pin = pin();
-        assert_eq!(pin.revision.len(), 40, "{}", pin.repo);
-        for &(path, sha256, bytes) in pin.files {
-            assert_eq!(sha256.len(), 64, "{path}");
-            assert!(sha256.bytes().all(|b| b.is_ascii_hexdigit()), "{path}");
-            assert!(bytes > 0, "{path}");
+        for pin in [pin(), smart_turn()] {
+            assert_eq!(pin.revision.len(), 40, "{}", pin.repo);
+            for &(path, sha256, bytes) in pin.files {
+                assert_eq!(sha256.len(), 64, "{path}");
+                assert!(sha256.bytes().all(|b| b.is_ascii_hexdigit()), "{path}");
+                assert!(bytes > 0, "{path}");
+            }
         }
     }
 
@@ -179,6 +247,128 @@ mod tests {
         std::fs::create_dir_all(whole.parent().unwrap()).unwrap();
         std::fs::write(&whole, b"whole").unwrap();
         assert!(present(models.path()));
+    }
+
+    /// Smart Turn is the one `smart_turn` loads, its weights last.
+    #[test]
+    fn smart_turn_is_pinned_with_its_weights_last() {
+        let pin = smart_turn();
+        assert_eq!(pin.repo, "lineofflight/smart-turn-v3-coreml");
+        assert_eq!(pin.dir, crate::smart_turn::DIR);
+        let files: Vec<&str> = pin.files.iter().map(|f| f.0).collect();
+        let want = [
+            "analytics/coremldata.bin",
+            "coremldata.bin",
+            "model.mil",
+            "weights/weight.bin",
+        ]
+        .map(|file| format!("{}/{file}", crate::smart_turn::MODEL));
+        assert_eq!(files, want);
+    }
+
+    /// Dictation runs without Smart Turn, so `present` asks only for
+    /// Ultra, and Smart Turn is asked for apart.
+    #[test]
+    fn smart_turn_has_no_say_in_whether_the_model_is_present() {
+        let models = tempfile::tempdir().unwrap();
+        put(models.path(), smart_turn());
+        assert!(smart_turn_present(models.path()));
+        assert!(!present(models.path()));
+
+        let models = tempfile::tempdir().unwrap();
+        put(models.path(), pin());
+        assert!(present(models.path()));
+        assert!(!smart_turn_present(models.path()));
+    }
+
+    /// sha256("hello")
+    const HELLO: &str = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
+    /// Two models small enough to fetch from a directory.
+    const EAR: Pin = Pin {
+        repo: "test/ear",
+        revision: "1",
+        dir: "ear",
+        files: &[("a/model.mil", HELLO, 5), ("a/weight.bin", HELLO, 5)],
+    };
+    const TURN: Pin = Pin {
+        repo: "test/turn",
+        revision: "2",
+        dir: "turn",
+        files: &[("b/model.mil", HELLO, 5), ("b/weight.bin", HELLO, 5)],
+    };
+
+    /// `pin`'s files in `models`, each "hello".
+    fn put(models: &Path, pin: &Pin) {
+        for (file, ..) in pin.files {
+            write(&models.join(pin.dir).join(file));
+        }
+    }
+
+    fn write(path: &Path) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, b"hello").unwrap();
+    }
+
+    /// A directory laid out as Hugging Face is, holding `pins`, and its
+    /// URL.
+    fn hub(pins: &[&Pin]) -> (tempfile::TempDir, String) {
+        let dir = tempfile::tempdir().unwrap();
+        for pin in pins {
+            let files = dir.path().join(pin.repo).join("resolve").join(pin.revision);
+            for (file, ..) in pin.files {
+                write(&files.join(file));
+            }
+        }
+        let url = format!("file://{}", dir.path().display());
+        (dir, url)
+    }
+
+    /// `ensure` and `fetch`, which treat what is missing alike.
+    type Get = fn(&str, &Path, &Pin, &Pin) -> Result<()>;
+    const BOTH: [Get; 2] = [ensure_from, fetch_from];
+
+    #[test]
+    fn smart_turn_is_fetched_with_the_model() {
+        let (_hub, url) = hub(&[&EAR, &TURN]);
+        for get in BOTH {
+            let models = tempfile::tempdir().unwrap();
+            get(&url, models.path(), &EAR, &TURN).unwrap();
+            assert!(whole(models.path(), &EAR));
+            assert!(whole(models.path(), &TURN));
+        }
+    }
+
+    /// The hub here lacks the model, so fetching it again would fail.
+    #[test]
+    fn smart_turn_alone_is_fetched_where_the_model_is_whole() {
+        let (_hub, url) = hub(&[&TURN]);
+        for get in BOTH {
+            let models = tempfile::tempdir().unwrap();
+            put(models.path(), &EAR);
+            get(&url, models.path(), &EAR, &TURN).unwrap();
+            assert!(whole(models.path(), &TURN));
+        }
+    }
+
+    #[test]
+    fn dictation_goes_on_without_smart_turn_when_it_cannot_be_fetched() {
+        let (_hub, url) = hub(&[&EAR]);
+        for get in BOTH {
+            let models = tempfile::tempdir().unwrap();
+            get(&url, models.path(), &EAR, &TURN).unwrap();
+            assert!(whole(models.path(), &EAR));
+            assert!(!whole(models.path(), &TURN));
+        }
+    }
+
+    #[test]
+    fn a_model_that_cannot_be_fetched_is_an_error() {
+        let (_hub, url) = hub(&[&TURN]);
+        for get in BOTH {
+            let models = tempfile::tempdir().unwrap();
+            assert!(get(&url, models.path(), &EAR, &TURN).is_err());
+            assert!(!whole(models.path(), &EAR));
+        }
     }
 
     /// Parakeet Ultra hears every language, fetched whole, its encoder
@@ -197,7 +387,17 @@ mod tests {
             .map(|file| format!("Encoder.mlmodelc/{file}"));
         assert_eq!(encoder[..3], whole, "{encoder:?}");
         assert_eq!(encoder.len(), 4, "{encoder:?}");
-        assert_eq!(about(ULTRA.files.iter().map(|f| f.2).sum()), "630 MB");
+    }
+
+    #[test]
+    fn the_size_said_is_of_what_is_missing() {
+        let models = tempfile::tempdir().unwrap();
+        let said = || about(missing(models.path(), &[pin(), smart_turn()]));
+        assert_eq!(said(), "660 MB");
+        put(models.path(), pin());
+        assert_eq!(said(), "30 MB");
+        put(models.path(), smart_turn());
+        assert_eq!(missing(models.path(), &[pin(), smart_turn()]), 0);
     }
 
     #[test]
@@ -218,13 +418,11 @@ mod tests {
             if path.starts_with('/') { "" } else { "/" }
         );
         let out = dir.path().join("model/weights.bin");
-        // sha256("hello")
-        let hello = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
         assert!(download(&url, &out, &"0".repeat(64), 5).is_err());
         assert!(!out.exists());
         let left: Vec<_> = std::fs::read_dir(out.parent().unwrap()).unwrap().collect();
         assert!(left.is_empty(), "nothing is left behind: {left:?}");
-        download(&url, &out, hello, 5).unwrap();
+        download(&url, &out, HELLO, 5).unwrap();
         assert_eq!(std::fs::read(&out).unwrap(), b"hello");
     }
 }
