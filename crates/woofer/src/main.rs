@@ -540,8 +540,8 @@ async fn say_models(config: &Config, fetch: bool) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The model that hears every language, and Smart Turn: where they are and
-/// whether each is whole; with `fetch`, fetched first.
+/// The model that hears every language, Smart Turn and Silero: where they
+/// are and whether each is whole; with `fetch`, fetched first.
 fn listen_models(fetch: bool) -> anyhow::Result<()> {
     let dir = common::paths::cache_dir();
     if fetch {

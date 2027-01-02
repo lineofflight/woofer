@@ -16,8 +16,8 @@ pub struct Status {
 }
 
 /// What listen hears with, by name, and whether it is whole: the one
-/// model, which hears a dictation again too, and Smart Turn, which hears
-/// when a turn has ended.
+/// model, which hears a dictation again too, Smart Turn, which hears when
+/// a turn has ended, and Silero, which tells a voice from a noise.
 pub fn models() -> Vec<(&'static str, bool)> {
     models_in(&paths::cache_dir())
 }
@@ -26,6 +26,7 @@ fn models_in(models: &Path) -> Vec<(&'static str, bool)> {
     vec![
         ("Parakeet Ultra", crate::models::present(models)),
         ("Smart Turn", crate::models::smart_turn_present(models)),
+        ("Silero VAD", crate::models::silero_present(models)),
     ]
 }
 
@@ -57,7 +58,11 @@ mod tests {
         let models = tempfile::tempdir().unwrap();
         assert_eq!(
             models_in(models.path()),
-            [("Parakeet Ultra", false), ("Smart Turn", false)]
+            [
+                ("Parakeet Ultra", false),
+                ("Smart Turn", false),
+                ("Silero VAD", false)
+            ]
         );
         let pin = crate::models::smart_turn();
         let marker = models
@@ -68,7 +73,11 @@ mod tests {
         std::fs::write(marker, b"whole").unwrap();
         assert_eq!(
             models_in(models.path()),
-            [("Parakeet Ultra", false), ("Smart Turn", true)]
+            [
+                ("Parakeet Ultra", false),
+                ("Smart Turn", true),
+                ("Silero VAD", false)
+            ]
         );
     }
 }

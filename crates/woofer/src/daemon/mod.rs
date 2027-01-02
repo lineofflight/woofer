@@ -926,8 +926,9 @@ impl Daemon {
         let generation = self.generation;
         let config = self.listen_config.clone();
         let models = common::paths::cache_dir();
-        let present =
-            listen::models::present(&models) && listen::models::smart_turn_present(&models);
+        let present = listen::models::present(&models)
+            && listen::models::smart_turn_present(&models)
+            && listen::models::silero_present(&models);
         let doing = Arc::new(Mutex::new(if present { LOADING } else { FETCHING }));
         let (loading, said) = (config.clone(), doing.clone());
         let (options, hush) = (self.options.clone(), hush_for(self.hush.clone()));
@@ -2383,7 +2384,11 @@ mod tests {
     #[test]
     fn a_second_fetch_waits_for_the_first() {
         let models = tempfile::tempdir().unwrap();
-        for pin in [listen::models::pin(), listen::models::smart_turn()] {
+        for pin in [
+            listen::models::pin(),
+            listen::models::smart_turn(),
+            listen::models::silero(),
+        ] {
             let marker = pin.files.last().unwrap().0;
             let whole = models.path().join(pin.dir).join(marker);
             std::fs::create_dir_all(whole.parent().unwrap()).unwrap();
@@ -2392,6 +2397,10 @@ mod tests {
         assert!(listen::models::present(models.path()), "nothing to fetch");
         assert!(
             listen::models::smart_turn_present(models.path()),
+            "nothing to fetch"
+        );
+        assert!(
+            listen::models::silero_present(models.path()),
             "nothing to fetch"
         );
 

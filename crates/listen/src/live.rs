@@ -16,7 +16,10 @@
 //! Between turns only the level is heard (`Onset`): a turn starts once
 //! speech has run over the room's floor for `ONSET`, and the recogniser
 //! hears it from `PREROLL` before then, so its first syllable is kept.
-//! It ends as a tapped dictation does (`turn`), a second later, as
+//! Where Silero is there to tell (`silero`), it must hear a voice in that
+//! audio first, asked again while the sound goes on: a door or a keyboard
+//! starts none.
+//! A turn ends as a tapped dictation does (`turn`), a second later, as
 //! nothing takes back a turn sent too soon, and a short one that answers
 //! no agent as words with no mark do (`SHORT`); one that gives no word
 //! within `CONFIRM` was a noise, and is dropped, and while that noise
@@ -212,6 +215,11 @@ impl Ring {
         self.samples.extend(samples);
         let over = self.samples.len().saturating_sub(self::samples(PREROLL));
         self.samples.drain(..over);
+    }
+
+    /// What it holds, oldest first, and kept.
+    pub fn heard(&mut self) -> &[f32] {
+        self.samples.make_contiguous()
     }
 
     /// What it holds, oldest first, and empty after.

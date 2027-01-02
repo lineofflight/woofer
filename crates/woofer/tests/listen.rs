@@ -4,7 +4,7 @@
 //! clone` takes of the same file. Needs the models: `cargo
 //! test --release -p woofer --test listen -- --ignored`. Each daemon's
 //! home is a temporary directory whose cache links to the real cache's
-//! Parakeet and Smart Turn folders, read-only; its `WOOFER_PORT` names a port nothing
+//! Parakeet, Smart Turn and Silero folders, read-only; its `WOOFER_PORT` names a port nothing
 //! answers on.
 
 use common::paths::Paths;
@@ -15,10 +15,11 @@ use std::time::{Duration, Instant};
 
 /// listen's models, as the real cache names them; whichever are there
 /// are linked into a daemon's home.
-const MODELS: [&str; 3] = [
+const MODELS: [&str; 4] = [
     "parakeet-ultra-coreml",
     "parakeet-tdt-0.6b-v3-coreml",
     "smart-turn-v3-coreml",
+    "silero-vad",
 ];
 
 /// A port nothing listens on: bound and released at once.

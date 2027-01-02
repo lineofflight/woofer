@@ -3,7 +3,7 @@
 //! `.part` name first, so an interrupted one is never taken for whole, and
 //! takes its own name only once it matches its pin.
 
-use crate::{engine, smart_turn};
+use crate::{engine, silero, smart_turn};
 use anyhow::{Context, Result};
 use std::io::IsTerminal;
 use std::path::Path;
@@ -71,6 +71,18 @@ const SMART_TURN: Pin = Pin {
     ],
 };
 
+/// Silero VAD v5, as converted to MLX's safetensors: whether a sound is a
+/// voice, before live mode starts a turn.
+#[rustfmt::skip]
+const SILERO: Pin = Pin {
+    repo: "aufklarer/Silero-VAD-v5-MLX",
+    revision: "01edc8ef8265d8f0039910ce471d26eed0b804db",
+    dir: silero::DIR,
+    files: &[
+        (silero::MODEL, "704e4211eab4177b88dd7f2f0746f53cc737d49711d34c4a34d00950bb78201b", 1_237_580),
+    ],
+};
+
 /// The model listen hears with: Parakeet Ultra, which hears every
 /// language, and a dictation again too.
 pub fn pin() -> &'static Pin {
@@ -82,6 +94,11 @@ pub fn smart_turn() -> &'static Pin {
     &SMART_TURN
 }
 
+/// Silero VAD, which tells a voice from a noise.
+pub fn silero() -> &'static Pin {
+    &SILERO
+}
+
 /// Whether `pin` is whole in `models`: its last file is there.
 fn whole(models: &Path, pin: &Pin) -> bool {
     pin.files
@@ -90,7 +107,7 @@ fn whole(models: &Path, pin: &Pin) -> bool {
 }
 
 /// Whether the model is whole in `models`; listen runs without Smart
-/// Turn.
+/// Turn and Silero.
 pub fn present(models: &Path) -> bool {
     whole(models, pin())
 }
@@ -100,15 +117,20 @@ pub fn smart_turn_present(models: &Path) -> bool {
     whole(models, smart_turn())
 }
 
-/// Fetch the model and Smart Turn unless they are already whole. listen
-/// can't run without the model; without Smart Turn it can, so failing to
-/// fetch that is only warned of.
-pub fn ensure(models: &Path) -> Result<()> {
-    ensure_from(HUB, models, pin(), smart_turn())
+/// Whether Silero is whole in `models`.
+pub fn silero_present(models: &Path) -> bool {
+    whole(models, silero())
 }
 
-fn ensure_from(hub: &str, models: &Path, ear: &Pin, turn: &Pin) -> Result<()> {
-    let bytes = missing(models, &[ear, turn]);
+/// Fetch the model, Smart Turn and Silero unless they are already whole.
+/// listen can't run without the model; without the others it can, so
+/// failing to fetch those is only warned of.
+pub fn ensure(models: &Path) -> Result<()> {
+    ensure_from(HUB, models, pin(), &[smart_turn(), silero()])
+}
+
+fn ensure_from(hub: &str, models: &Path, ear: &Pin, extras: &[&Pin]) -> Result<()> {
+    let bytes = missing(models, &[&[ear], extras].concat());
     if bytes == 0 {
         return Ok(());
     }
@@ -119,7 +141,7 @@ fn ensure_from(hub: &str, models: &Path, ear: &Pin, turn: &Pin) -> Result<()> {
     if !whole(models, ear) {
         fetch_pin(hub, models, ear)?;
     }
-    fetch_turn(hub, models, turn);
+    fetch_extras(hub, models, extras);
     Ok(())
 }
 
@@ -135,26 +157,27 @@ fn about(bytes: u64) -> String {
     format!("{} MB", tens as u64 * 10)
 }
 
-/// Fetch whatever is missing of the model into `models`, and Smart Turn,
-/// warning if that can't be fetched, as `ensure` does.
+/// Fetch whatever is missing of the model into `models`, and Smart Turn
+/// and Silero, warning if those can't be fetched, as `ensure` does.
 pub fn fetch(models: &Path) -> Result<()> {
-    fetch_from(HUB, models, pin(), smart_turn())
+    fetch_from(HUB, models, pin(), &[smart_turn(), silero()])
 }
 
-fn fetch_from(hub: &str, models: &Path, ear: &Pin, turn: &Pin) -> Result<()> {
+fn fetch_from(hub: &str, models: &Path, ear: &Pin, extras: &[&Pin]) -> Result<()> {
     fetch_pin(hub, models, ear)?;
-    fetch_turn(hub, models, turn);
+    fetch_extras(hub, models, extras);
     Ok(())
 }
 
-/// Fetch Smart Turn unless it is already whole. Without it a pause and
-/// the words alone end a turn, so failing is no error.
-fn fetch_turn(hub: &str, models: &Path, turn: &Pin) {
-    if whole(models, turn) {
-        return;
-    }
-    if let Err(e) = fetch_pin(hub, models, turn) {
-        tracing::warn!("Smart Turn not fetched, so dictation goes on without it: {e:#}");
+/// Fetch each of `extras` unless it is already whole. Without Smart Turn a
+/// pause and the words alone end a turn, and without Silero loudness alone
+/// starts one in live mode, so failing is no error.
+fn fetch_extras(hub: &str, models: &Path, extras: &[&Pin]) {
+    for extra in extras.iter().filter(|extra| !whole(models, extra)) {
+        if let Err(e) = fetch_pin(hub, models, extra) {
+            let repo = extra.repo;
+            tracing::warn!("{repo} not fetched, so dictation goes on without it: {e:#}");
+        }
     }
 }
 
@@ -201,7 +224,7 @@ fn download(url: &str, out: &Path, sha256: &str, bytes: u64) -> Result<()> {
     let status = Command::new("curl")
         .args(["-fL", "--retry", "3", progress])
         // A network that doesn't answer, or stalls, can't hold dictation up
-        // for Smart Turn.
+        // for what it runs without.
         .args(["--connect-timeout", "10", "--speed-time", "30", "-o"])
         .arg(&part)
         .arg(url)
@@ -225,7 +248,7 @@ mod tests {
 
     #[test]
     fn every_file_is_pinned_by_its_sha256_and_size() {
-        for pin in [pin(), smart_turn()] {
+        for pin in [pin(), smart_turn(), silero()] {
             assert_eq!(pin.revision.len(), 40, "{}", pin.repo);
             for &(path, sha256, bytes) in pin.files {
                 assert_eq!(sha256.len(), 64, "{path}");
@@ -324,7 +347,7 @@ mod tests {
     }
 
     /// `ensure` and `fetch`, which treat what is missing alike.
-    type Get = fn(&str, &Path, &Pin, &Pin) -> Result<()>;
+    type Get = fn(&str, &Path, &Pin, &[&Pin]) -> Result<()>;
     const BOTH: [Get; 2] = [ensure_from, fetch_from];
 
     #[test]
@@ -332,7 +355,7 @@ mod tests {
         let (_hub, url) = hub(&[&EAR, &TURN]);
         for get in BOTH {
             let models = tempfile::tempdir().unwrap();
-            get(&url, models.path(), &EAR, &TURN).unwrap();
+            get(&url, models.path(), &EAR, &[&TURN]).unwrap();
             assert!(whole(models.path(), &EAR));
             assert!(whole(models.path(), &TURN));
         }
@@ -345,7 +368,7 @@ mod tests {
         for get in BOTH {
             let models = tempfile::tempdir().unwrap();
             put(models.path(), &EAR);
-            get(&url, models.path(), &EAR, &TURN).unwrap();
+            get(&url, models.path(), &EAR, &[&TURN]).unwrap();
             assert!(whole(models.path(), &TURN));
         }
     }
@@ -355,9 +378,27 @@ mod tests {
         let (_hub, url) = hub(&[&EAR]);
         for get in BOTH {
             let models = tempfile::tempdir().unwrap();
-            get(&url, models.path(), &EAR, &TURN).unwrap();
+            get(&url, models.path(), &EAR, &[&TURN]).unwrap();
             assert!(whole(models.path(), &EAR));
             assert!(!whole(models.path(), &TURN));
+        }
+    }
+
+    /// One that can't be fetched keeps no other from being.
+    #[test]
+    fn each_extra_is_fetched_whatever_comes_of_the_others() {
+        const VOICE: Pin = Pin {
+            repo: "test/voice",
+            revision: "3",
+            dir: "voice",
+            files: &[("model.safetensors", HELLO, 5)],
+        };
+        let (_hub, url) = hub(&[&EAR, &VOICE]);
+        for get in BOTH {
+            let models = tempfile::tempdir().unwrap();
+            get(&url, models.path(), &EAR, &[&TURN, &VOICE]).unwrap();
+            assert!(!whole(models.path(), &TURN));
+            assert!(whole(models.path(), &VOICE));
         }
     }
 
@@ -366,7 +407,7 @@ mod tests {
         let (_hub, url) = hub(&[&TURN]);
         for get in BOTH {
             let models = tempfile::tempdir().unwrap();
-            assert!(get(&url, models.path(), &EAR, &TURN).is_err());
+            assert!(get(&url, models.path(), &EAR, &[&TURN]).is_err());
             assert!(!whole(models.path(), &EAR));
         }
     }

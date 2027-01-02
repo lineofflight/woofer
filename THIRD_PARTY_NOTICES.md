@@ -18,6 +18,7 @@ they're needed.
  - [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) by NVIDIA ([CC BY 4.0]), in [Core ML](https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml)
  - [Parakeet Ultra](https://huggingface.co/moondream/parakeet-ultra) by Moondream ([CC BY 4.0]), a post-trained Parakeet TDT 0.6B v3, in [Core ML](https://huggingface.co/FluidInference/parakeet-ultra-coreml)
  - [Smart Turn v3.2](https://huggingface.co/pipecat-ai/smart-turn-v3) by Pipecat ([BSD-2-Clause]), converted to [Core ML](https://huggingface.co/lineofflight/smart-turn-v3-coreml)
+ - [Silero VAD v5](https://github.com/snakers4/silero-vad) by the Silero Team ([MIT]), as [safetensors](https://huggingface.co/aufklarer/Silero-VAD-v5-MLX)
 
 ## Voices
 

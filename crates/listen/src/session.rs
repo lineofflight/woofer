@@ -243,6 +243,9 @@ pub struct Session {
     /// heard (`smart_turn`): a tapped dictation ends itself sooner when it
     /// has.
     voice: Option<Voice>,
+    /// Whether what is loud enough to start a turn of live mode has a
+    /// voice in it, where that can be told (`silero`); else loud is enough.
+    vet: Option<Vet>,
     /// Live mode, while it is on.
     live: Option<Live>,
     /// The turns of live mode on their way to a terminal that takes its
@@ -325,6 +328,9 @@ struct Sending {
 
 /// Judges how likely a voice has finished, 0 to 1, from its last 8 s.
 pub type Voice = Box<dyn FnMut(&[f32]) -> Option<f32> + Send>;
+
+/// Tells whether there is a voice in the audio given.
+pub type Vet = Box<dyn FnMut(&[f32]) -> bool + Send>;
 
 /// A dictation typed, kept for `JOINS` in case the next goes on with its
 /// sentence.
@@ -430,6 +436,7 @@ impl Session {
             spoken: Spoken::default(),
             learner: None,
             voice: None,
+            vet: None,
             live: None,
             sending: VecDeque::new(),
             speaking: Box::new(|| false),
@@ -446,6 +453,13 @@ impl Session {
     /// starts in, from its docs, once `learn_vocabulary` is on.
     pub fn learning(mut self, learner: Learner) -> Session {
         self.learner = Some(learner);
+        self
+    }
+
+    /// Ask `vet` whether there is a voice in what starts a turn of live
+    /// mode, loud enough to be speech, before it does.
+    pub fn vetting(mut self, vet: Vet) -> Session {
+        self.vet = Some(vet);
         self
     }
 
@@ -1149,7 +1163,9 @@ impl Session {
             return;
         }
         live.ring.push(samples);
-        if live.onset.push(samples) {
+        // Asked again each take while the sound goes on: a word may have
+        // only begun, or be said over a noise.
+        if live.onset.push(samples) && self.vet.as_mut().is_none_or(|vet| vet(live.ring.heard())) {
             self.start_turn();
         }
     }
@@ -4406,6 +4422,86 @@ pub(crate) mod tests {
         ticks(&mut s, 12);
         assert!(s.current.is_some());
         assert_eq!((say.held(), say.hushes()), (1, 1));
+    }
+
+    /// Asked whether what is heard is a voice, says so while `voice`, and
+    /// how long each it was asked about was.
+    fn vetted(s: Session, voice: &Arc<AtomicBool>) -> (Session, Arc<Mutex<Vec<usize>>>) {
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let (voice, lengths) = (voice.clone(), asked.clone());
+        let s = s.vetting(Box::new(move |audio| {
+            lengths.lock().unwrap().push(audio.len());
+            voice.load(Ordering::SeqCst)
+        }));
+        (s, asked)
+    }
+
+    /// A door or a keyboard, loud enough to be speech but no voice, starts
+    /// no turn, and say speaks on.
+    #[test]
+    fn a_noise_with_no_voice_in_it_starts_no_turn() {
+        let (room, typed, say) = (OpenMic::default(), Typed::default(), Say::default());
+        room.then(500, 400).then(1000, 400);
+        let engine = Box::new(Turns(vec!["Hello. "], false));
+        let s = live(engine, &room, &typed, &System::default(), &say);
+        let voice = Arc::new(AtomicBool::new(false));
+        let (mut s, asked) = vetted(s, &voice);
+        turn_live(&mut s, Some(true)).unwrap();
+        ticks(&mut s, 6);
+        assert!(asked.lock().unwrap().is_empty(), "asked in the quiet");
+        ticks(&mut s, 9);
+        assert!(!asked.lock().unwrap().is_empty(), "not asked");
+        assert!(s.current.is_none(), "a noise started a turn");
+        assert_eq!((say.held(), say.hushes()), (0, 0));
+        // Speech after it is heard.
+        System::set(&voice, true);
+        ticks(&mut s, 14);
+        assert!(s.current.is_some(), "no turn started");
+        assert_eq!((say.held(), say.hushes()), (1, 1));
+    }
+
+    /// A word said over a noise, or not yet sure as it begins, is asked
+    /// about again while the sound goes on, and is heard from before it.
+    #[test]
+    fn a_voice_heard_late_starts_a_turn_from_its_beginning() {
+        let (room, typed, say) = (OpenMic::default(), Typed::default(), Say::default());
+        room.then(2000, 1000);
+        let heard = Arc::new(AtomicUsize::new(0));
+        let engine = Box::new(Counted(heard.clone()));
+        let s = live(engine, &room, &typed, &System::default(), &say);
+        let voice = Arc::new(AtomicBool::new(false));
+        let (mut s, asked) = vetted(s, &voice);
+        turn_live(&mut s, Some(true)).unwrap();
+        for _ in 0..40 {
+            if asked.lock().unwrap().is_empty() {
+                s.tick();
+            }
+        }
+        System::set(&voice, true);
+        s.tick();
+        assert!(s.current.is_some(), "not asked again at once");
+        let second = live::PREROLL.as_secs() as usize * 16_000;
+        assert_eq!(*asked.lock().unwrap(), [second; 2]);
+        s.tick();
+        assert!(heard.load(Ordering::SeqCst) >= second, "its start is lost");
+    }
+
+    /// Talking over say is told by the microphone's own voice detection,
+    /// which alone cancels its echo.
+    #[test]
+    fn over_say_only_the_microphone_s_voice_detection_is_asked() {
+        let (room, typed, say) = (OpenMic::default(), Typed::default(), Say::default());
+        room.then(500, 2000);
+        let system = System::default();
+        System::set(&system.speaking, true);
+        System::set(&system.voice, true);
+        let engine = Box::new(Turns(vec!["Wait, stop. "], false));
+        let s = live(engine, &room, &typed, &system, &say);
+        let (mut s, asked) = vetted(s, &Arc::new(AtomicBool::new(false)));
+        turn_live(&mut s, Some(true)).unwrap();
+        s.tick();
+        assert!(s.current.is_some(), "not heard over say");
+        assert!(asked.lock().unwrap().is_empty());
     }
 
     /// Speech that gives no word, a cough or a chair, is dropped.
