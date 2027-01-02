@@ -3,7 +3,8 @@
 //! encoder and a linear head, 8M parameters, that hears from the voice,
 //! not the words, whether a speaker has finished, in the last 8 s of what
 //! they said. Its ONNX export is converted to Core ML once
-//! (`scripts/smart-turn.py`), and runs in a few milliseconds.
+//! (`scripts/smart-turn.py`), fetched with the recogniser
+//! (`crate::models`), and runs in a few milliseconds.
 //!
 //! It takes Whisper's log-mel features, which are made here as
 //! Hugging Face's `WhisperFeatureExtractor` makes them, the audio
@@ -125,7 +126,7 @@ pub use model::SmartTurn;
 
 mod model {
     use super::{FRAMES, MELS, features};
-    use anyhow::Result;
+    use anyhow::{Result, ensure};
     use common::coreml as ml;
     use objc2::rc::{Retained, autoreleasepool};
     use objc2_core_ml::{MLComputeUnits, MLModel};
@@ -142,8 +143,13 @@ mod model {
     unsafe impl Send for SmartTurn {}
 
     impl SmartTurn {
-        /// Load the model from `models`, if it is there.
+        /// Load the model from `models`, if it is there whole.
         pub fn load(models: &Path) -> Result<SmartTurn> {
+            ensure!(
+                crate::models::smart_turn_present(models),
+                "Smart Turn is not in {}; run `woofer models dictation --fetch`",
+                models.display()
+            );
             let path = models.join(super::DIR).join(super::MODEL);
             let model = autoreleasepool(|_| ml::load(&path, MLComputeUnits::All))?;
             Ok(SmartTurn { model })
@@ -206,6 +212,24 @@ mod tests {
         }
         let mean = f.iter().sum::<f32>() / f.len() as f32;
         assert!((mean - -0.115_457).abs() < 1e-4, "{mean}");
+    }
+
+    /// Cut short, its weights, fetched last, missing, it isn't loaded,
+    /// and the words alone end a turn.
+    #[test]
+    fn a_model_not_whole_is_not_loaded() {
+        let models = tempfile::tempdir().unwrap();
+        let pin = crate::models::smart_turn();
+        for (file, ..) in &pin.files[..pin.files.len() - 1] {
+            let path = models.path().join(pin.dir).join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, b"part").unwrap();
+        }
+        let Err(e) = SmartTurn::load(models.path()) else {
+            panic!("loaded");
+        };
+        let e = e.to_string();
+        assert!(e.contains("woofer models dictation --fetch"), "{e}");
     }
 
     /// Longer than 8 s, the last 8 are heard.

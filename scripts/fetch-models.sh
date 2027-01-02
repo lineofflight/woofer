@@ -4,7 +4,8 @@
 # Parakeet TDT v3, kept for its own tests and the speech round trips, which
 # hear through it. The files are the ones crates/listen/src/models.rs
 # pins, each encoder last, or pinned there before Ultra. `woofer models
-# dictation --fetch` fetches only Ultra; the tests hear through both.
+# dictation --fetch` fetches Ultra and Smart Turn; the tests hear through
+# v3 too.
 # speech's models come with `woofer models speech --fetch`.
 #   scripts/fetch-models.sh [directory]
 set -eu

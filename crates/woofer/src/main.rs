@@ -540,17 +540,19 @@ async fn say_models(config: &Config, fetch: bool) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The model that hears every language: where it is and whether it is
-/// whole; with `fetch`, fetched first.
+/// The model that hears every language, and Smart Turn: where they are and
+/// whether each is whole; with `fetch`, fetched first.
 fn listen_models(fetch: bool) -> anyhow::Result<()> {
     let dir = common::paths::cache_dir();
     if fetch {
         listen::models::fetch(&dir)?;
     }
     out!("models in {}", dir.display());
-    for (name, whole) in listen::tui::status::models() {
+    let models = listen::tui::status::models();
+    let width = models.iter().map(|(name, _)| name.len()).max().unwrap_or(0);
+    for (name, whole) in models {
         out!(
-            "  {name}  {}",
+            "  {name:<width$}  {}",
             if whole {
                 "present"
             } else {

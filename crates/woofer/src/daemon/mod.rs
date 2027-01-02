@@ -69,7 +69,7 @@ const TICK: Duration = Duration::from_secs(2);
 /// How often listen's grants are checked while it waits for one.
 const RECHECK: Duration = Duration::from_secs(1);
 /// What listen starting is doing.
-const FETCHING: &str = "fetching dictation's model";
+const FETCHING: &str = "fetching dictation's models";
 const LOADING: &str = "loading the recogniser";
 const RESTARTING: &str = "starting again to use the grant";
 /// How often a recording for `woofer clone` is taken and sent.
@@ -85,7 +85,7 @@ const DICTATION: Duration = listen::session::LONGEST.saturating_add(Duration::fr
 /// and `focus` look for.
 const RECENT: Duration = Duration::from_secs(10);
 
-/// Held while listen's model is fetched: a load started while another
+/// Held while listen's models are fetched: a load started while another
 /// still fetches would write the same files at once.
 static FETCH: Mutex<()> = Mutex::new(());
 
@@ -918,7 +918,7 @@ impl Daemon {
         grants
     }
 
-    /// Starts loading listen on a blocking thread: its model first if
+    /// Starts loading listen on a blocking thread: its models first if
     /// missing, then the recogniser. What came of it comes back as a
     /// message.
     fn load_listen(&mut self) {
@@ -926,7 +926,8 @@ impl Daemon {
         let generation = self.generation;
         let config = self.listen_config.clone();
         let models = common::paths::cache_dir();
-        let present = listen::models::present(&models);
+        let present =
+            listen::models::present(&models) && listen::models::smart_turn_present(&models);
         let doing = Arc::new(Mutex::new(if present { LOADING } else { FETCHING }));
         let (loading, said) = (config.clone(), doing.clone());
         let (options, hush) = (self.options.clone(), hush_for(self.hush.clone()));
@@ -1307,8 +1308,8 @@ fn load(
     )
 }
 
-/// listen's model, fetched if it is missing, by one load at a time: a
-/// second waits for the first, then finds it there.
+/// listen's models, fetched if they are missing, by one load at a time: a
+/// second waits for the first, then finds them there.
 fn fetched(models: &Path) -> anyhow::Result<()> {
     let _fetching = FETCH.lock().unwrap_or_else(PoisonError::into_inner);
     listen::models::ensure(models)
@@ -2376,17 +2377,23 @@ mod tests {
         }
     }
 
-    /// Two loads of listen never fetch its model at once: the second
-    /// waits, then finds it there. Here it is there already, so nothing
-    /// is fetched.
+    /// Two loads of listen never fetch its models at once: the second
+    /// waits, then finds them there. Here they are there already, so
+    /// nothing is fetched.
     #[test]
     fn a_second_fetch_waits_for_the_first() {
         let models = tempfile::tempdir().unwrap();
-        let (dir, marker) = listen::engine::model();
-        let whole = models.path().join(dir).join(marker);
-        std::fs::create_dir_all(whole.parent().unwrap()).unwrap();
-        std::fs::write(&whole, b"whole").unwrap();
+        for pin in [listen::models::pin(), listen::models::smart_turn()] {
+            let marker = pin.files.last().unwrap().0;
+            let whole = models.path().join(pin.dir).join(marker);
+            std::fs::create_dir_all(whole.parent().unwrap()).unwrap();
+            std::fs::write(&whole, b"whole").unwrap();
+        }
         assert!(listen::models::present(models.path()), "nothing to fetch");
+        assert!(
+            listen::models::smart_turn_present(models.path()),
+            "nothing to fetch"
+        );
 
         let first = FETCH.lock().unwrap();
         let path = models.path().to_path_buf();

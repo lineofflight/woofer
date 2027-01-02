@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Smart Turn v3.2 for hands-free dictation on a Mac: downloads Pipecat's
+# Smart Turn v3.2 converted again: `woofer models dictation --fetch` gets
+# the conversion pinned in crates/listen/src/models.rs. Downloads Pipecat's
 # ONNX export (BSD-2-Clause, about 31 MB), converts it to Core ML in a
 # throwaway Python environment, and puts it with woofer's models, or in
 # the directory given, as smart-turn-v3-coreml/SmartTurn.mlmodelc.

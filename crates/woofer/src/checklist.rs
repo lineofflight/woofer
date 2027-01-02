@@ -347,7 +347,7 @@ mod tests {
     fn listen_starting_for_a_minute_is_given_up_on() {
         let at = Instant::now();
         let mut checklist = Checklist::new("Right Command", at);
-        let fetching = listen(PartState::Starting, Some("fetching dictation's model"));
+        let fetching = listen(PartState::Starting, Some("fetching dictation's models"));
         let loading = listen(PartState::Starting, Some("loading the recogniser"));
         checklist.next(Some(&waiting(false, Microphone::Granted)), at);
         checklist.next(Some(&fetching), at + secs(10));

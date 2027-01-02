@@ -58,8 +58,8 @@ cat <<EOT
 Connect your agents next: their MCP server is woofer, at
 http://127.0.0.1:9663/mcp (see "Connect your agents" in the README).
 
-For dictation, run \`woofer dictation on\`: it fetches dictation's model, about
-630 MB, and walks you through the Microphone and Accessibility.
+For dictation, run \`woofer dictation on\`: it fetches dictation's models, about
+660 MB, and walks you through the Microphone and Accessibility.
 
 Logs: $HOME/Library/Logs/woofer
 EOT
